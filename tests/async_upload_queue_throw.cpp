@@ -12,8 +12,9 @@
 namespace {
 
 // Upload payloads own heap storage (AsyncUploadOp::data / texData), so moving one into the
-// pending vector can throw. The producer lock must survive that, otherwise every later
-// Push/Take/Retry on the queue blocks forever.
+// pending vector can fail. Push must report that as an ordinary "not queued" result: every
+// caller owns a private reference to the payload's owner and balances it only when Push
+// says the operation was rejected.
 struct ThrowingOp {
     static std::atomic<bool> armThrow;
 
@@ -37,22 +38,27 @@ struct ThrowingOp {
 
 std::atomic<bool> ThrowingOp::armThrow{ false };
 
-// Arms the throw, pushes once, and reports whether the payload move propagated.
-bool PushThrows(mc::gfx::AsyncUploadQueue<ThrowingOp> &queue, int value, size_t textureBytes)
+struct PushAttempt {
+    bool queued = false;
+    bool threw  = false;
+};
+
+// Arms the throw, pushes once, and reports whether the failure propagated as an exception.
+PushAttempt PushWithFailingPayload(mc::gfx::AsyncUploadQueue<ThrowingOp> &queue, int value, size_t textureBytes)
 {
-    bool threw = false;
+    PushAttempt result;
     ThrowingOp::armThrow.store(true, std::memory_order_relaxed);
     try {
-        queue.Push(ThrowingOp{ value }, textureBytes);
-    } catch (const std::runtime_error &) {
-        threw = true;
+        result.queued = queue.Push(ThrowingOp{ value }, textureBytes);
+    } catch (...) {
+        result.threw = true;
     }
     ThrowingOp::armThrow.store(false, std::memory_order_relaxed);
-    return threw;
+    return result;
 }
 
-// Drains one push from a worker thread so a leaked producer lock shows up as a timeout
-// instead of hanging the test binary. Returns false when the queue never answers.
+// Drains from a worker thread so a leaked producer lock shows up as a timeout instead of
+// hanging the test binary. Returns false when the queue never answers.
 bool DrainFromWorker(mc::gfx::AsyncUploadQueue<ThrowingOp> &queue, int value, std::vector<int> &observed)
 {
     std::atomic<bool> finished{ false };
@@ -87,20 +93,22 @@ int main()
         if (!ok) { ++failures; std::printf("FAIL %s\n", label); }
     };
 
-    // A throwing payload move on an idle queue.
+    // A failing payload move on an idle queue.
     {
         mc::gfx::AsyncUploadQueue<ThrowingOp> queue;
-        check(PushThrows(queue, 1, 4096u), "push propagates a throwing payload move");
-        check(!queue.HasPending(), "failed push leaves no pending batch");
+        const PushAttempt attempt = PushWithFailingPayload(queue, 1, 4096u);
+        check(!attempt.threw, "push reports a failing payload move instead of throwing");
+        check(!attempt.queued, "push rejects the operation it could not buffer");
+        check(!queue.HasPending(), "rejected push enqueues nothing");
         std::vector<int> observed;
         const bool answered = DrainFromWorker(queue, 7, observed);
-        check(answered, "queue stays usable after a throwing payload move");
+        check(answered, "queue stays usable after a failing payload move");
         check(!answered || (observed.size() == 1u && observed[0] == 7),
-              "post-exception push keeps the batch exact (no phantom operation)");
+              "post-failure push keeps the batch exact (no phantom operation)");
     }
 
-    // A throwing payload move while a failed batch is pinned for retry, i.e. with the
-    // mid-frame upload budget active on the producer side.
+    // A failing payload move while a batch is pinned for retry, i.e. with the mid-frame
+    // upload budget active on the producer side.
     {
         mc::gfx::AsyncUploadQueue<ThrowingOp> queue;
         queue.Push(ThrowingOp{ 2 });
@@ -108,12 +116,14 @@ int main()
         const bool baseline = pinned.size() == 1u && pinned.front().value == 2;
         check(baseline, "baseline batch drains before the retry scenario");
         queue.Retry(pinned);
-        check(PushThrows(queue, 3, 2048u), "push propagates a throwing payload move during retry");
+        const PushAttempt attempt = PushWithFailingPayload(queue, 3, 2048u);
+        check(!attempt.threw, "push reports a failing payload move during retry");
+        check(!attempt.queued, "push rejects the unbufferable operation during retry");
         std::vector<int> observed;
         const bool answered = DrainFromWorker(queue, 9, observed);
-        check(answered, "queue stays usable after a throwing payload move during retry");
+        check(answered, "queue stays usable after a failing payload move during retry");
         check(!answered || (observed.size() == 2u && observed[0] == 2 && observed[1] == 9),
-              "retried batch plus new arrival drain in FIFO order");
+              "pinned batch plus new arrival drain in FIFO order");
     }
 
     return failures != 0;

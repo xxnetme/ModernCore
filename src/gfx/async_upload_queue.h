@@ -29,6 +29,9 @@ class AsyncUploadQueue {
 public:
 	bool HasPending() const { return m_hasPending.load(std::memory_order_relaxed); }
 
+	// Returns false when the operation was not queued (mid-frame budget or allocation failure).
+	// Never throws: every caller owns a private reference to the payload's owner and can only
+	// balance it reliably if "not queued" is an ordinary return value.
 	bool Push(Op &&op, size_t textureBytes = 0)
 	{
 		SrwExclusiveScope scope(m_lock);
@@ -38,8 +41,15 @@ public:
 		    sizeof(Op) > kMidFrameUploadBytes - m_pendingBytes - textureBytes)) {
 			return false;
 		}
+		// Payloads own heap storage, so buffering one may throw std::bad_alloc (or anything the
+		// payload's move constructor raises). The vector keeps its contents on failure, so the
+		// queue stays consistent and the caller keeps the reference it took before calling.
+		try {
+			m_pending.push_back(std::move(op));
+		} catch (...) {
+			return false;
+		}
 		// Charge the budget only for an operation that actually landed in the queue.
-		m_pending.push_back(std::move(op));
 		m_pendingBytes += sizeof(Op) + textureBytes;
 		m_hasPending.store(true, std::memory_order_release);
 		return true;

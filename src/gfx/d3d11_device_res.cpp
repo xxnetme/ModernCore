@@ -468,7 +468,11 @@ void ProxyD3D11Device9::RecordUploadBuffer(D11VertexBuffer9 *owner, ID3D11Buffer
 		op.a = off; op.e = size; op.f0 = isDyn ? 1u : 0u; op.f1 = discard ? 1u : 0u;
 		op.data.assign(static_cast<const uint8_t *>(data), static_cast<const uint8_t *>(data) + size);
 		owner->AddRefPrivate();
-		m_asyncUploads.Push(std::move(op));
+		if (!m_asyncUploads.Push(std::move(op))) {
+			// The operation was not queued: nothing will release the private reference later.
+			owner->ReleasePrivate();
+			LogWarn("Async vertex buffer upload rejected (%u bytes at %u)", size, off);
+		}
 		return;
 	}
 	ApiLockGuard lock(&m_apiLock);
@@ -491,7 +495,10 @@ void ProxyD3D11Device9::RecordUploadBuffer(D11IndexBuffer9 *owner, ID3D11Buffer 
 		op.a = off; op.e = size; op.f0 = isDyn ? 1u : 0u; op.f1 = discard ? 1u : 0u;
 		op.data.assign(static_cast<const uint8_t *>(data), static_cast<const uint8_t *>(data) + size);
 		owner->AddRefPrivate();
-		m_asyncUploads.Push(std::move(op));
+		if (!m_asyncUploads.Push(std::move(op))) {
+			owner->ReleasePrivate();
+			LogWarn("Async index buffer upload rejected (%u bytes at %u)", size, off);
+		}
 		return;
 	}
 	ApiLockGuard lock(&m_apiLock);
@@ -662,7 +669,10 @@ void ProxyD3D11Device9::RecordGenerateMips(D11Texture9 *owner, ID3D11ShaderResou
 		AsyncUploadOp op{};
 		op.kind = AsyncUploadKind::GenMips; op.owner = owner; op.srv = srv;
 		owner->AddRefPrivate();
-		m_asyncUploads.Push(std::move(op));
+		if (!m_asyncUploads.Push(std::move(op))) {
+			owner->ReleasePrivate();
+			LogWarn("Async mip generation rejected (srv=%p)", static_cast<const void *>(srv));
+		}
 		return;
 	}
 	ApiLockGuard lock(&m_apiLock);
@@ -816,7 +826,10 @@ void ProxyD3D11Device9::DeferTrimCpuBuf(D11Surface9 *surf, uint32_t bytes)
 		AsyncUploadOp op{};
 		op.kind = AsyncUploadKind::TrimCpu; op.owner = surf; op.e = bytes;
 		surf->AddRefPrivate();
-		m_asyncUploads.Push(std::move(op));
+		if (!m_asyncUploads.Push(std::move(op))) {
+			surf->ReleasePrivate();
+			LogWarn("Async cpu-buffer trim rejected (%u bytes)", bytes);
+		}
 		return;
 	}
 	ApiLockGuard lock(&m_apiLock);
