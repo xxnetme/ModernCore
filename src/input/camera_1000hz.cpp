@@ -524,6 +524,19 @@ void Camera1000Hz::PublishSimView(const D3DMATRIX &simView, const D3DMATRIX &sim
 	CamProbeState probe{};
 	const float nextStepMs = (freqLi.QuadPart > 0) ? static_cast<float>(static_cast<double>(usePeriod) * 1000.0 / static_cast<double>(freqLi.QuadPart)) : 10.0f;
 	ProbeGtaCameraState(probe, nextStepMs);
+	static int lastDiagMode = -1, lastDiagSpectating = -2;
+	if (IsDebugSessionActive()) {
+		const int mode = probe.valid ? probe.mode : -1;
+		const int spectating = mc::SampGetR3SpectatingState();
+		if (mode != lastDiagMode || spectating != lastDiagSpectating) {
+			LogInfo("ReconDiag: cameraMode=%d sampR3Spectating=%d (-1=unknown)", mode, spectating);
+			lastDiagMode = mode;
+			lastDiagSpectating = spectating;
+		}
+	} else {
+		lastDiagMode = -1;
+		lastDiagSpectating = -2;
+	}
 	if (probe.valid) {
 		next.mode          = probe.mode;
 		next.fovScale      = probe.fov * 0.0125f;

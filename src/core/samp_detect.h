@@ -81,6 +81,9 @@ void FlushPendingSampChatOnSimThread();
 // Direct zero-D3D9 CLocalPlayer::Process() sync for high-tickrate subticks (R1/R3-1/R5-1/DL/azmp).
 bool SampSyncLocalPlayer();
 
+// Returns -1 when the R3 spectating state is unavailable. Call on SimThread.
+int SampGetR3SpectatingState();
+
 // Adjusts SA-MP CPlayerPed::m_iDrunkLevel decrement rate according to INI-only g_cfg.serverFps
 // (0 = vanilla SimHz, -1 = real RenderFPS, 1..10000 = custom FPS).
 void SampTickServerFps(float measuredRenderFps);

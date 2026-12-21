@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "samp_detect.h"
+#include "samp_spectate_state.h"
 #include "config.h"
 #include "gta_addrs.h"
 #include "log.h"
@@ -769,6 +770,27 @@ bool SampSyncLocalPlayer()
 		return true;
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
 		return false;
+	}
+}
+
+int SampGetR3SpectatingState()
+{
+	const SyncResolved *s = EnsureSyncVersionResolved();
+	if (!s || !s->base || !s->ver || s->ver->entryPoint != kSampR3EntryPoint ||
+	    !s->ver->getPlayerPool || !s->ver->getLocalPlayer) return -1;
+	using GetPtrFn = void *(__thiscall *)(void *);
+	__try {
+		void *netGame = *reinterpret_cast<void *const *>(s->base + s->ver->netGame);
+		if (!netGame || *reinterpret_cast<const int *>(static_cast<const uint8_t *>(netGame) + s->ver->netStateOff) != s->ver->netConnectedVal)
+			return -1;
+		void *pool = reinterpret_cast<GetPtrFn>(const_cast<uint8_t *>(s->base + s->ver->getPlayerPool))(netGame);
+		if (!pool) return -1;
+		const auto *player = static_cast<const uint8_t *>(reinterpret_cast<GetPtrFn>(const_cast<uint8_t *>(s->base + s->ver->getLocalPlayer))(pool));
+		if (!player) return -1;
+		const int32_t value = *reinterpret_cast<const int32_t *>(player + kSampR3SpectatingOffset);
+		return ClassifySampR3Spectating(s->ver->entryPoint, value);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return -1;
 	}
 }
 
