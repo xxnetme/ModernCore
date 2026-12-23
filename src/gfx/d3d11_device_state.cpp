@@ -377,6 +377,11 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::SetTransform(D3DTRANSFORMSTATETYPE 
 		}
 		return D3D_OK;
 	}
+	return SetLiveTransform(state, *mat);
+}
+
+HRESULT ProxyD3D11Device9::SetLiveTransform(D3DTRANSFORMSTATETYPE state, const D3DMATRIX &mat)
+{
 	D3DMATRIX *dst = nullptr;
 	if (state == D3DTS_VIEW)            dst = &m_view;
 	else if (state == D3DTS_PROJECTION) dst = &m_proj;
@@ -385,15 +390,15 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::SetTransform(D3DTRANSFORMSTATETYPE 
 		dst = &m_texMat[state - D3DTS_TEXTURE0];
 	else return D3D_OK;
 
-	if (memcmp(dst, mat, sizeof(D3DMATRIX)) == 0)
+	if (memcmp(dst, &mat, sizeof(D3DMATRIX)) == 0)
 		return D3D_OK;
 	if (state == D3DTS_VIEW || state == D3DTS_PROJECTION) {
 		FlushRetainedIfPending();
 		m_viewProjDirty = true;
 	}
-	*dst = *mat;
+	*dst = mat;
 	if (state == D3DTS_WORLD) { m_worldCmdDirty = true; return D3D_OK; }
-	Cmd().Emit(CmdOp::SetTransform, CmdSetTransform{ static_cast<uint32_t>(state), *mat });
+	Cmd().Emit(CmdOp::SetTransform, CmdSetTransform{ static_cast<uint32_t>(state), mat });
 	return D3D_OK;
 }
 
@@ -413,10 +418,12 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetTransform(D3DTRANSFORMSTATETYPE 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::MultiplyTransform(D3DTRANSFORMSTATETYPE state, CONST D3DMATRIX *mat)
 {
 	if (!mat) return D3DERR_INVALIDCALL;
+	ApiLockGuard lock(&m_apiLock);
 	D3DMATRIX cur{};
 	GetTransform(state, &cur);
 	const D3DMATRIX next = Mul4x4(*mat, cur);
-	return SetTransform(state, &next);
+	// Unlike SetTransform, D3D9 multiplies the live matrix even while a state block is being recorded.
+	return SetLiveTransform(state, next);
 }
 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::SetViewport(CONST D3DVIEWPORT9 *vp)
