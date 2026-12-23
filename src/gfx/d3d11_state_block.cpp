@@ -64,8 +64,26 @@ D11StateBlock9 *D11StateBlock9::Publish()
 	return this;
 }
 
+ProxyD3D11Device9::StateSnapshot::FarLight &ProxyD3D11Device9::StateSnapshot::Far(DWORD index)
+{
+	if (index >= farSlot.size()) farSlot.resize(index + 1u, 0u);
+	if (!farSlot[index]) {
+		farLights.push_back({ index, {}, false, false, false });
+		farSlot[index] = static_cast<uint16_t>(farLights.size());
+	}
+	return farLights[farSlot[index] - 1u];
+}
+
+// A standard block covers the lights that exist when it is created. It is never recorded into, so it needs no index.
+void ProxyD3D11Device9::AddFarLights(StateSnapshot &out) const
+{
+	out.farLights.reserve(m_farLightIds.size());
+	for (const DWORD id : m_farLightIds) out.farLights.push_back({ id, {}, false, true, true });
+}
+
 void D11StateBlock9::InitStandardMask(D3DSTATEBLOCKTYPE type)
 {
+	if (m_dev && type != D3DSBT_PIXELSTATE) m_dev->AddFarLights(m_snap);
 	if (type != D3DSBT_PIXELSTATE) {
 		for (D3DRENDERSTATETYPE rs : kVertexRs)
 			SetStateBit256(m_snap.rsMask, static_cast<uint32_t>(rs));
@@ -292,6 +310,10 @@ HRESULT ProxyD3D11Device9::CaptureState(StateSnapshot &out)
 		if (out.lightMask & (1u << i))   GetLightImpl(i, out.lights[i]);
 		if (out.lightEnMask & (1u << i)) GetLightEnableImpl(i, out.lightEn[i]);
 	}
+	for (auto &e : out.farLights) {
+		if (e.hasLight)  GetLightImpl(e.index, e.light);
+		if (e.hasEnable) GetLightEnableImpl(e.index, e.enabled);
+	}
 	if (out.hasVp)      out.vp      = m_vp;
 	if (out.hasScissor) out.scissor = m_scissor;
 
@@ -384,6 +406,10 @@ void ProxyD3D11Device9::ApplyStateLocked(const StateSnapshot &in)
 		if (in.lightMask & (1u << i))   SetLight(i, &in.lights[i]);
 		if (in.lightEnMask & (1u << i)) LightEnable(i, in.lightEn[i] ? TRUE : FALSE);
 	}
+	for (const auto &e : in.farLights) {
+		if (e.hasLight)  SetLight(e.index, &e.light);
+		if (e.hasEnable) LightEnable(e.index, e.enabled ? TRUE : FALSE);
+	}
 	if (in.hasVp)      SetViewport(&in.vp);
 	if (in.hasScissor) SetScissorRect(&in.scissor);
 
@@ -427,7 +453,15 @@ void ProxyD3D11Device9::ResetLightStore()
 	for (uint32_t s = 0; s < 8u; ++s) m_hwLightOwner[s] = 0xFFFFFFFFu;
 	m_lightStore.clear();
 	m_lightStoreEn.clear();
+	m_farLightIds.clear();
 	m_displacedLights.clear();
+}
+
+void ProxyD3D11Device9::NoteFarLight(DWORD idx)
+{
+	if (idx < 8u || (m_lightStoreEn[idx] & 2u)) return;
+	m_lightStoreEn[idx] = static_cast<uint8_t>(m_lightStoreEn[idx] | 2u);
+	m_farLightIds.push_back(idx);
 }
 
 void ProxyD3D11Device9::SetLightImpl(DWORD idx, const D3DLIGHT9 &light)
@@ -437,6 +471,7 @@ void ProxyD3D11Device9::SetLightImpl(DWORD idx, const D3DLIGHT9 &light)
 		m_lightStore.resize(idx + 1u, D3DLIGHT9{});
 		m_lightStoreEn.resize(idx + 1u, 0u);
 	}
+	NoteFarLight(idx);
 	const bool unchanged = (memcmp(&m_lightStore[idx], &light, sizeof(light)) == 0);
 	m_lightStore[idx] = light;
 	for (DWORD hw = 0; hw < 8u; ++hw) {
@@ -467,7 +502,8 @@ void ProxyD3D11Device9::LightEnableImpl(DWORD idx, bool en)
 		m_lightStore.resize(idx + 1u, D3DLIGHT9{});
 		m_lightStoreEn.resize(idx + 1u, 0u);
 	}
-	m_lightStoreEn[idx] = en ? 1u : 0u;
+	NoteFarLight(idx);
+	m_lightStoreEn[idx] = static_cast<uint8_t>((m_lightStoreEn[idx] & 2u) | (en ? 1u : 0u));
 	DWORD mapped = 8u;
 	for (DWORD hw = 0; hw < 8u; ++hw) {
 		if (m_hwLightOwner[hw] == idx) { mapped = hw; break; }
@@ -526,7 +562,7 @@ bool ProxyD3D11Device9::GetLightEnableImpl(DWORD idx, bool &out) const
 		out = false;
 		return idx < 8u;
 	}
-	out = (m_lightStoreEn[idx] != 0u);
+	out = (m_lightStoreEn[idx] & 1u) != 0u;
 	return true;
 }
 
