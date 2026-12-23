@@ -5,6 +5,7 @@
 #include "../core/log.h"
 #include "../core/stall_progress.h"
 
+#include <algorithm>
 #include <atomic>
 #include <d3dcompiler.h>
 #include <stdio.h>
@@ -433,7 +434,10 @@ std::string FormatSrc(DWORD tok, bool isPs, bool hasRel, DWORD relTok,
 		if (hasRel) {
 			usesRel = true;
 			const char comp = "xyzw"[(relTok >> 16) & 3u];
-			_snprintf_s(buf, sizeof(buf), _TRUNCATE, "c[clamp((int)%u + (int)a0.%c, 0, 255)]", idx, comp);
+			if (RegType(relTok) == D3DSPR_LOOP)
+				_snprintf_s(buf, sizeof(buf), _TRUNCATE, "c[clamp((int)%u + _aL, 0, 255)]", idx);
+			else
+				_snprintf_s(buf, sizeof(buf), _TRUNCATE, "c[clamp((int)%u + (int)a0.%c, 0, 255)]", idx, comp);
 		} else {
 			if (idx + 1u > maxC) maxC = idx + 1u;
 			_snprintf_s(buf, sizeof(buf), _TRUNCATE, "c[%u]", idx & 255u);
@@ -537,6 +541,18 @@ bool NeedsSamplerCacheRefresh(const DWORD *p, size_t n)
 	return false;
 }
 
+bool HasLoop(const DWORD *p, size_t n)
+{
+	if (!n || ((p[0] >> 8) & 0xffu) < 2u) return false;
+	for (size_t i = 1; i < n;) {
+		const DWORD token = p[i++], op = token & D3DSI_OPCODE_MASK;
+		if (op == D3DSIO_END) break;
+		if (op == D3DSIO_LOOP) return true;
+		i += op == D3DSIO_COMMENT ? ((token >> 16) & 0x7fffu) : ((token >> 24) & 0xfu);
+	}
+	return false;
+}
+
 uint64_t HashBytecode(const DWORD *p, size_t n)
 {
 	uint64_t h = 14695981039346656037ull;
@@ -545,6 +561,7 @@ uint64_t HashBytecode(const DWORD *p, size_t n)
 		h = (h ^ b[i]) * 1099511628211ull;
 	// Only invalidate old translations that aliased upper PS slots or dropped VS texture reads.
 	if (NeedsSamplerCacheRefresh(p, n)) h = (h ^ kPixelSamplerCount) * 1099511628211ull;
+	if (HasLoop(p, n)) h = (h ^ 0x4C4F4F50ull) * 1099511628211ull;
 	// Only legacy pixel shaders emit the fog epilogue.
 	if (n != 0u && (p[0] >> 16) == 0xffffu && ((p[0] >> 8) & 0xffu) < 3u)
 		h = (h ^ 0x464F4702ull) * 1099511628211ull;
@@ -627,6 +644,7 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 	bool     samplerIsCube[kPixelSamplerCount]   = {};
 	int32_t  intConsts[16][4]   = {};
 	bool     intConstUsed[16]   = {};
+	bool     intConstDefined[16] = {};
 	bool     usesVFace          = false;
 	bool     psUsesTexkill = false, psWroteDepth = false;
 	bool     hasRepLoop         = false;
@@ -700,7 +718,7 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 		if (op == D3DSIO_DEFI && nParam >= 5) {
 			const uint32_t rIdx = bc[i] & 15u;
 			memcpy(intConsts[rIdx], &bc[i + 1], 16);
-			intConstUsed[rIdx] = true;
+			intConstUsed[rIdx] = intConstDefined[rIdx] = true;
 			i += nParam;
 			continue;
 		}
@@ -789,8 +807,23 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 			i += nParam;
 			continue;
 		}
-		if (op == D3DSIO_ENDREP || op == D3DSIO_ENDIF) {
-			if (op == D3DSIO_ENDREP && repDepth > 0) --repDepth;
+		if (op == D3DSIO_LOOP && nParam >= 2) {
+			// defi holds count, start and step. A count set at run time is unknown here, so keep the single pass.
+			const uint32_t iIdx = bc[i + 1] & 15u;
+			const int32_t *ic = intConsts[iIdx];
+			const int32_t cnt = intConstDefined[iIdx] ? (std::clamp)(ic[0], 0, 255) : 1;
+			hasRepLoop = true;
+			char lb[160];
+			_snprintf_s(lb, sizeof(lb), _TRUNCATE, "\tMC_REP_ATTR for (int _rep%u = 0; _rep%u < %d; ++_rep%u) { const int _aL = %d + _rep%u * %d;\n",
+			            repCounter, repCounter, cnt, repCounter, ic[1], repCounter, ic[2]);
+			++repCounter;
+			++repDepth;
+			body += lb;
+			i += nParam;
+			continue;
+		}
+		if (op == D3DSIO_ENDREP || op == D3DSIO_ENDLOOP || op == D3DSIO_ENDIF) {
+			if (op != D3DSIO_ENDIF && repDepth > 0) --repDepth;
 			body += "\t}\n";
 			i += nParam;
 			continue;
