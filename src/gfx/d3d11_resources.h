@@ -9,6 +9,7 @@
 #include <string.h>
 #include <vector>
 
+#include "texture_backup.h"
 #include "tex_array_pool.h"
 
 namespace mc::gfx {
@@ -347,6 +348,8 @@ public:
 	                        bool pooled = false, DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN);
 	[[nodiscard]] bool EnsureCpuBuf(bool zeroInit = false);
 	bool TryTrimCpuBufIfTransient(bool forceDrop = false);
+	void DropBackup() { FreeTextureBackup(m_backup); } // The GPU copy changed, the saved pixels are stale.
+	const TextureBackup &Backup() const { return m_backup; }
 	ID3D11RenderTargetView *EnsureRtv();
 
 	ID3D11Texture2D          *D3DTex() const { return m_tex; }
@@ -436,6 +439,7 @@ private:
 	DXGI_FORMAT               m_shadowFmt    = DXGI_FORMAT_UNKNOWN;
 	RECT                      m_lockRect{};
 	RawByteBuf                m_cpuBuf;
+	TextureBackup             m_backup;
 	std::atomic<uint32_t>     m_inflightUploads{ 0u };
 	std::atomic<uint32_t>     m_locked{ 0u }; // [Atomic: SimThread->Any] guards m_cpuBuf against UAF trim while locked
 	int                       m_cpuPitch = 0;

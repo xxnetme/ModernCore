@@ -152,6 +152,10 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; winpthreads spinlocks with lock-free TEB TLS + caches per-frame GetModuleHandleA/GetFileAttributesA\r\n"
 			"ArizonaCpuOpt=%u\r\n"
 			"\r\n"
+			"; TextureBackup: keep a copy of textures in the page file (up to 768 MB) so a driver reset does not turn them\r\n"
+			"; black. 0 = only after the first reset [default], 1 = from the start (use it if textures disappear)\r\n"
+			"TextureBackup=%u\r\n"
+			"\r\n"
 			"; Show built-in ModernCore telemetry HUD on startup (first option inside F12 menu, or /mc hud)\r\n"
 			"HudEnabled=%u\r\n"
 			"\r\n"
@@ -208,6 +212,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.occlusionOff ? 1u : 0u,
 			g_cfg.mathSse2 ? 1u : 0u,
 			g_cfg.arizonaCpuOpt ? 1u : 0u,
+			g_cfg.textureBackup ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
 			g_cfg.chatCommandName,
@@ -297,6 +302,10 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; MinGW SJLJ (vorbisFile/crashlog/AZVoice) + кеширует ежекадровые GetModuleHandleA и GetFileAttributesA\r\n"
 			"ArizonaCpuOpt=%u\r\n"
 			"\r\n"
+			"; TextureBackup: хранит копию текстур в файле подкачки (до 768 МБ), чтобы после сброса драйвера они не стали\r\n"
+			"; чёрными. 0 = только после первого сброса [по умолчанию], 1 = с самого запуска (если пропадают текстуры)\r\n"
+			"TextureBackup=%u\r\n"
+			"\r\n"
 			"; Встроенный HUD телеметрии ModernCore при запуске (первая настройка в меню F12 или /mc hud)\r\n"
 			"HudEnabled=%u\r\n"
 			"\r\n"
@@ -353,6 +362,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.occlusionOff ? 1u : 0u,
 			g_cfg.mathSse2 ? 1u : 0u,
 			g_cfg.arizonaCpuOpt ? 1u : 0u,
+			g_cfg.textureBackup ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
 			g_cfg.chatCommandName,
@@ -593,6 +603,7 @@ void LoadConfig()
 	g_cfg.occlusionOff      = getBool(L"OcclusionOff", "OcclusionOff", 1);
 	g_cfg.mathSse2          = getBool(L"MathSse2", "MathSse2", 1);
 	g_cfg.arizonaCpuOpt     = getBool(L"ArizonaCpuOpt", "ArizonaCpuOpt", 1);
+	g_cfg.textureBackup     = getBool(L"TextureBackup", "TextureBackup", 0);
 	g_cfg.hudEnabled        = getBool(L"HudEnabled", "HudEnabled", 1);
 	{
 		char keyBuf[64]{};

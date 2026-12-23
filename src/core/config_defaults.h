@@ -33,6 +33,7 @@ inline void ApplyConfigDefaults(Config &dst, const Config &def)
 	dst.occlusionOff        = def.occlusionOff;
 	dst.mathSse2            = def.mathSse2;
 	dst.arizonaCpuOpt       = def.arizonaCpuOpt;
+	dst.textureBackup       = def.textureBackup;
 	dst.hudEnabled          = def.hudEnabled;
 	dst.hudToggleVk         = def.hudToggleVk;
 	dst.hudToggleVkCount    = def.hudToggleVkCount;

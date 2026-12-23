@@ -30,6 +30,7 @@ struct Config {
 	bool     occlusionOff         = true;  // Disable 2004 PS2 CPU software occlusion (-5-19% CPU in dense city)
 	bool     mathSse2             = true;  // SSE2 GTA:SA collision, CMatrix & Slerp/HAnim math (-15-20% Sim CPU)
 	bool     arizonaCpuOpt        = true;  // Arizona RP ONLY: MinGW SJLJ TEB TLS fast-path + main-thread WinAPI caches
+	bool     textureBackup        = false; // Page-file copies of textures for TDR recovery from the start of the session
 	static constexpr uint8_t kMaxHudToggleKeys = 3u;
 	bool     hudEnabled           = true;  // M6 Telemetry HUD (HudToggleKey / /mc hud)
 	uint32_t hudToggleVk          = 0x7Bu; // VK_F12 default (primary/last key of combo; 0 = disabled)

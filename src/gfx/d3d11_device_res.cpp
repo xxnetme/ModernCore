@@ -780,6 +780,7 @@ bool ProxyD3D11Device9::RecordUploadTex2D(D11Surface9 *owner, ID3D11Texture2D *t
                                           uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                                           const void *data, uint32_t rowPitch, bool isBC)
 {
+	if (owner) owner->DropBackup();
 	const uint8_t texFl = (isBC ? 1u : 0u) |
 	                      ((owner && x == 0u && y == 0u && w == owner->Desc().Width && h == owner->Desc().Height) ? 2u : 0u) |
 	                      ((!isBC && owner && owner->Desc().Format == D3DFMT_A8R8G8B8) ? 4u : 0u);
@@ -872,6 +873,7 @@ bool ProxyD3D11Device9::RecordUploadTex2DConverted(D11Surface9 *owner, ID3D11Tex
 	const uint32_t rowPitch = w * 4u, bytes = rowPitch * h; const uint8_t texFl = static_cast<uint8_t>(((srcFmt != D3DFMT_X8B8G8R8 && srcFmt != D3DFMT_A8B8G8R8 && srcFmt != D3DFMT_V8U8) ? 4u : 0u) | ((owner && x == 0u && y == 0u && w == owner->Desc().Width && h == owner->Desc().Height) ? 2u : 0u));
 	if (__readfsdword(0x24u) != m_simThreadId) {
 		if (!owner || !tex || !src || bytes == 0) return false;
+		owner->DropBackup();
 		AsyncUploadOp op{};
 		op.kind = AsyncUploadKind::Tex2D; op.owner = owner; op.tex = tex;
 		op.a = subres; op.b = x; op.c = y; op.d = (w & 0xFFFFu) | (h << 16u); op.e = rowPitch; op.f0 = texFl;
@@ -880,6 +882,7 @@ bool ProxyD3D11Device9::RecordUploadTex2DConverted(D11Surface9 *owner, ID3D11Tex
 		return m_asyncUploads.PushRetainingOwner(std::move(op), *owner, bytes);
 	}
 	if (!DrainAsyncUploads()) return false;
+	if (owner) owner->DropBackup();
 	if (owner && owner->OwnerTex() && m_curCmd && owner->OwnerTex()->m_lastRetainFrame == m_curCmd->FrameSeq() &&
 	    !TryRenameTexForMidFrameOverwrite(owner, tex, subres, x, y, w, h)) {
 		FlushRetainedIfPending();
@@ -922,6 +925,7 @@ bool ProxyD3D11Device9::RecordUploadTex2DRows(D11Surface9 *owner, ID3D11Texture2
                                               uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                                               const uint8_t *src, int srcPitch, uint32_t rowBytes)
 {
+	if (owner) owner->DropBackup();
 	const uint32_t bytes = rowBytes * h; const uint8_t texFl = static_cast<uint8_t>(((owner && x == 0u && y == 0u && w == owner->Desc().Width && h == owner->Desc().Height) ? 2u : 0u) | ((owner && owner->Desc().Format == D3DFMT_A8R8G8B8) ? 4u : 0u));
 	if (__readfsdword(0x24u) != m_simThreadId) {
 		if (!owner || !tex || !src || bytes == 0) return false;
