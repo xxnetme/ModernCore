@@ -133,6 +133,7 @@ void SentinelBootBegin()
 	int prevBoot  = 0;
 	int prevFails = 0;
 	int prevLvl   = static_cast<int>(target);
+	bool demotedLastSession = false;
 	const char *prevPhase = "unknown";
 	g_bootReason[0] = '\0';
 	const char *curBuild = GetCurrentBuildStamp();
@@ -156,6 +157,8 @@ void SentinelBootBegin()
 				if (strcmp(saved, "INIT_D3D11") == 0) prevPhase = "INIT_D3D11";
 				if (strcmp(saved, "RUNNING_M4") == 0) prevPhase = "RUNNING_M4";
 			}
+			// A file without BootInProgress or failed boots was left by a step-down after a healthy start.
+			demotedLastSession = prevBoot == 0 && prevFails == 0 && prevLvl > 1 && prevLvl < static_cast<int>(target);
 			if (prevBoot == 0) {
 				WritePrivateProfileStringA(nullptr, nullptr, nullptr, StatePath());
 				DeleteFileA(StatePath());
@@ -172,6 +175,8 @@ void SentinelBootBegin()
 		}
 	} else {
 		g_consecutiveFails = 0;
+		// Start one launch lower. The file is already gone, so the launch after it tries the full level again.
+		if (demotedLastSession) target = static_cast<uint32_t>(prevLvl);
 	}
 
 	// Even when a non-system d3d9.dll (Amazing's 3.8MB d3d9.dll, ENB, DXVK, ReShade) was already
@@ -192,6 +197,8 @@ void SentinelBootBegin()
 		if (g_consecutiveFails > 1u) LogWarn("Boot Sentinel: %s", g_bootReason);
 		else LogInfo("Boot Sentinel: %s", g_bootReason);
 	}
+	if (g_cfg.enabled && demotedLastSession)
+		LogWarn("Boot Sentinel: previous session degraded to L%d -> starting this launch at L%u", prevLvl, target);
 	if (localD3d9AlreadyLoaded && target > static_cast<uint32_t>(DegradeLevel::kL1PassiveSafe)) {
 		LogInfo("Non-system d3d9.dll already loaded in memory -> bypassing automatically via system d3d9.dll");
 	} else if (g_env.hasLocalD3D9 && target > static_cast<uint32_t>(DegradeLevel::kL1PassiveSafe)) {
