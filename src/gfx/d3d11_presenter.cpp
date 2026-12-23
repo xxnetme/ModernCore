@@ -872,7 +872,6 @@ bool D3D11Presenter::RecreateDeviceAfterLoss(UINT width, UINT height,
 	AcquireSRWLockExclusive(&m_lossLock);
 	m_lossState.OnResetFailed(GetTickCount64());
 	ReleaseSRWLockExclusive(&m_lossLock);
-	SentinelOnTdr();
 	LogError("D3D11Presenter: D3D11 device recovery failed (%ux%u)", w, h);
 	return false;
 }

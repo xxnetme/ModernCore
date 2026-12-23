@@ -68,6 +68,24 @@ void TestStateMachine()
 	st2.OnResetSucceeded();
 	Check(st2.OnDeviceLost(70000ull), "TDR after 60s healthy window must reset attempt budget");
 	Check(st2.EvaluateCooperativeLevel(70300ull) == D3DERR_DEVICENOTRESET, "Post-window TDR transitions to NotReset");
+
+	// A driver that is still restarting fails several Resets after one loss. None of them is a new loss.
+	DeviceLossRecoveryState st3{};
+	Check(st3.OnDeviceLost(1000ull), "Failed resets: TDR 1");
+	uint64_t now = 1000ull;
+	for (int i = 0; i < 5; ++i) {
+		now += DeviceLossRecoveryState::kCooldownMs;
+		Check(st3.CanAttemptReset(now), "Failed resets: another attempt is allowed after the cooldown");
+		Check(st3.OnResetFailed(now), "Failed resets: a failed Reset keeps recovery possible");
+		Check(st3.EvaluateCooperativeLevel(now) == D3DERR_DEVICELOST, "Failed resets: cooldown restarts");
+	}
+	Check(st3.lossesInWindow == 1u, "Failed resets: only the TDR counts");
+	st3.OnResetSucceeded();
+	Check(st3.OnDeviceLost(now + 1000ull), "Failed resets: TDR 2 still recovers");
+	st3.OnResetSucceeded();
+	Check(!st3.OnDeviceLost(now + 2000ull), "Failed resets: TDR 3 within 60s still gives up");
+	Check(!st3.OnResetFailed(now + 3000ull) && st3.EvaluateCooperativeLevel(now + 9000ull) == D3DERR_DEVICELOST,
+	      "Failed resets: a failed Reset cannot leave PermanentFail");
 }
 
 void TestTextureLossResetAndWarpCrossDevice()

@@ -10,11 +10,11 @@ enum class DeviceLossPhase : uint8_t {
 	kHealthy = 0,
 	kLostCooldown,   // WDDM TDR cooldown: TestCooperativeLevel returns D3DERR_DEVICELOST
 	kNotReset,       // Cooldown elapsed: TestCooperativeLevel returns D3DERR_DEVICENOTRESET so RW calls Reset()
-	kPermanentFail,  // Repeated TDR recovery failures within window: stay D3DERR_DEVICELOST
+	kPermanentFail,  // Repeated TDRs within window: stay D3DERR_DEVICELOST
 };
 
 // Pure D3D9 device-loss recovery state machine (Layer-1 policy, zero D3D11 dependency):
-// Healthy -> LostCooldown (250 ms) -> NotReset -> Reset() -> Healthy (or PermanentFail after >2 failures in 60s).
+// Healthy -> LostCooldown (250 ms) -> NotReset -> Reset() -> Healthy (or PermanentFail after >2 losses in 60s).
 struct DeviceLossRecoveryState {
 	static constexpr uint64_t kCooldownMs       = 250ull;
 	static constexpr uint64_t kFailureWindowMs  = 60000ull;
@@ -89,9 +89,16 @@ struct DeviceLossRecoveryState {
 		++recoveryGen;
 	}
 
+	// A failed Reset belongs to the loss already counted: wait out another cooldown and let the game retry.
 	bool OnResetFailed(uint64_t nowMs) noexcept
 	{
-		return OnDeviceLost(nowMs);
+		if (phase == DeviceLossPhase::kPermanentFail)
+			return false;
+		if (phase == DeviceLossPhase::kHealthy)
+			return OnDeviceLost(nowMs);
+		lostAtMs = nowMs;
+		phase    = DeviceLossPhase::kLostCooldown;
+		return true;
 	}
 };
 
