@@ -92,20 +92,33 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::CreateTexture(UINT w, UINT h, UINT 
 		ID3D11Texture2D *sharedTex = nullptr;
 		const HRESULT openHr = dev->OpenSharedResource(*pShared, IID_PPV_ARGS(&sharedTex));
 		if (loss.Observe(dev, openHr)) return D3DERR_DEVICELOST;
-		if (SUCCEEDED(openHr) && sharedTex) {
-			D3D11_TEXTURE2D_DESC td{};
-			sharedTex->GetDesc(&td);
-			ID3D11ShaderResourceView *srv = nullptr;
-			if (loss.Observe(dev, dev->CreateShaderResourceView(sharedTex, nullptr, &srv))) {
-				sharedTex->Release();
-				return D3DERR_DEVICELOST;
-			}
-			*pp = new D11Texture9(this, sharedTex, srv, td.Width, td.Height, td.MipLevels,
-			                      usage, fmt, pool, false);
-			if (srv) srv->Release();
-			sharedTex->Release();
-			return D3D_OK;
+		if (FAILED(openHr) || !sharedTex) {
+			// A private texture here would look opened while nothing ever draws into it.
+			if (ShouldLogAnomaly(Diag().texCreateFail, 16u))
+				LogWarn("CreateTexture: shared handle not opened (%ux%u fmt=0x%X hr=0x%08X)", w, h,
+				        static_cast<unsigned>(fmt), static_cast<unsigned>(openHr));
+			return D3DERR_INVALIDCALL;
 		}
+		D3D11_TEXTURE2D_DESC td{};
+		sharedTex->GetDesc(&td);
+		ID3D11ShaderResourceView *srv = nullptr;
+		const HRESULT srvHr = dev->CreateShaderResourceView(sharedTex, nullptr, &srv);
+		if (loss.Observe(dev, srvHr)) {
+			sharedTex->Release();
+			return D3DERR_DEVICELOST;
+		}
+		if (FAILED(srvHr) || !srv) {
+			if (ShouldLogAnomaly(Diag().texCreateFail, 16u))
+				LogWarn("CreateTexture: no shader view for a shared texture (%ux%u dxgi=%u hr=0x%08X)", td.Width, td.Height,
+				        static_cast<unsigned>(td.Format), static_cast<unsigned>(srvHr));
+			sharedTex->Release();
+			return TextureCreateError(srvHr);
+		}
+		*pp = new D11Texture9(this, sharedTex, srv, td.Width, td.Height, td.MipLevels,
+		                      usage, fmt, pool, false);
+		srv->Release();
+		sharedTex->Release();
+		return D3D_OK;
 	}
 
 	const bool isRT  = (usage & D3DUSAGE_RENDERTARGET) != 0, isDS = (usage & D3DUSAGE_DEPTHSTENCIL) != 0;
