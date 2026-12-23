@@ -496,6 +496,10 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::SetLight(DWORD idx, CONST D3DLIGHT9
 		if (idx < 8u) {
 			m_recordingSb->Snap().lights[idx] = *light;
 			m_recordingSb->Snap().lightMask  |= static_cast<uint8_t>(1u << idx);
+		} else if (idx < 65536u) {
+			auto &entry = m_recordingSb->Snap().Far(idx);
+			entry.light = *light;
+			entry.hasLight = true;
 		}
 		return D3D_OK;
 	}
@@ -518,6 +522,10 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::LightEnable(DWORD idx, BOOL enable)
 		if (idx < 8u) {
 			m_recordingSb->Snap().lightEn[idx] = en;
 			m_recordingSb->Snap().lightEnMask |= static_cast<uint8_t>(1u << idx);
+		} else if (idx < 65536u) {
+			auto &entry = m_recordingSb->Snap().Far(idx);
+			entry.enabled = en;
+			entry.hasEnable = true;
 		}
 		return D3D_OK;
 	}

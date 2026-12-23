@@ -493,6 +493,9 @@ public:
 	bool                 TryRenameTexForMidFrameOverwrite(D11Surface9 *owner, ID3D11Texture2D *&tex, uint32_t subres,
 	                                                      uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 
+	struct StateSnapshot;
+	void AddFarLights(StateSnapshot &out) const;
+
 	// Exact per-state recorded snapshot for D3D9-conformant D11StateBlock9.
 	struct StateSnapshot {
 		uint64_t                  rsMask[4]    = {}; // 256 render states
@@ -541,6 +544,13 @@ public:
 		D3DMATERIAL9              material{};
 		D3DLIGHT9                 lights[8]{};
 		bool                      lightEn[8]   = {};
+		struct FarLight {
+			DWORD     index;
+			D3DLIGHT9 light;
+			bool      enabled, hasLight, hasEnable;
+		};
+		std::vector<FarLight>     farLights; // indices from 8 up
+		FarLight                 &Far(DWORD index);
 		D3DVIEWPORT9              vp{};
 		RECT                      scissor{};
 		float                     vsConstF[256 * 4] = {};

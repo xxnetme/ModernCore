@@ -64,8 +64,27 @@ D11StateBlock9 *D11StateBlock9::Publish()
 	return this;
 }
 
+ProxyD3D11Device9::StateSnapshot::FarLight &ProxyD3D11Device9::StateSnapshot::Far(DWORD index)
+{
+	for (auto &e : farLights)
+		if (e.index == index) return e;
+	farLights.push_back({ index, {}, false, false, false });
+	return farLights.back();
+}
+
+// A standard block covers the lights that exist when it is created. The store also has gaps below the highest index.
+void ProxyD3D11Device9::AddFarLights(StateSnapshot &out) const
+{
+	for (DWORD i = 8u; i < m_lightStore.size(); ++i) {
+		if (m_lightStore[i].Type == 0 && !m_lightStoreEn[i]) continue;
+		auto &e = out.Far(i);
+		e.hasLight = e.hasEnable = true;
+	}
+}
+
 void D11StateBlock9::InitStandardMask(D3DSTATEBLOCKTYPE type)
 {
+	if (m_dev && type != D3DSBT_PIXELSTATE) m_dev->AddFarLights(m_snap);
 	if (type != D3DSBT_PIXELSTATE) {
 		for (D3DRENDERSTATETYPE rs : kVertexRs)
 			SetStateBit256(m_snap.rsMask, static_cast<uint32_t>(rs));
@@ -292,6 +311,10 @@ HRESULT ProxyD3D11Device9::CaptureState(StateSnapshot &out)
 		if (out.lightMask & (1u << i))   GetLightImpl(i, out.lights[i]);
 		if (out.lightEnMask & (1u << i)) GetLightEnableImpl(i, out.lightEn[i]);
 	}
+	for (auto &e : out.farLights) {
+		if (e.hasLight)  GetLightImpl(e.index, e.light);
+		if (e.hasEnable) GetLightEnableImpl(e.index, e.enabled);
+	}
 	if (out.hasVp)      out.vp      = m_vp;
 	if (out.hasScissor) out.scissor = m_scissor;
 
@@ -362,6 +385,10 @@ HRESULT ProxyD3D11Device9::ApplyState(const StateSnapshot &in)
 	for (DWORD i = 0; i < 8u; ++i) {
 		if (in.lightMask & (1u << i))   SetLight(i, &in.lights[i]);
 		if (in.lightEnMask & (1u << i)) LightEnable(i, in.lightEn[i] ? TRUE : FALSE);
+	}
+	for (const auto &e : in.farLights) {
+		if (e.hasLight)  SetLight(e.index, &e.light);
+		if (e.hasEnable) LightEnable(e.index, e.enabled ? TRUE : FALSE);
 	}
 	if (in.hasVp)      SetViewport(&in.vp);
 	if (in.hasScissor) SetScissorRect(&in.scissor);
