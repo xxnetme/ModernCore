@@ -611,6 +611,7 @@ private:
 	void FlushRetainedIfTransparent();
 	void FlushRetainedIfLit();
 	void InitDefaultState();
+	HRESULT SetLiveTransform(D3DTRANSFORMSTATETYPE state, const D3DMATRIX &mat);
 	void ReplayAllStateToCmd();
 	void RecordLast3DViewIfPerspective();
 	void FlushDirtyShaderConsts();
