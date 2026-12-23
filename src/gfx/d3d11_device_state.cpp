@@ -996,7 +996,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetPixelShaderConstantB(UINT start,
 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::SetStreamSource(UINT stream, IDirect3DVertexBuffer9 *vb, UINT off, UINT stride)
 {
-	if (stream >= 4u) return D3D_OK;
+	if (stream >= 4u) return D3DERR_INVALIDCALL; // MaxStreams is 4, and OK would hide the missing data.
 	ApiLockGuard lock(&m_apiLock);
 	auto *v = static_cast<D11VertexBuffer9 *>(vb);
 	if (m_recordingSb) {
