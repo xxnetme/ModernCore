@@ -211,8 +211,8 @@ D11Surface9::D11Surface9(ProxyD3D11Device9 *dev, IUnknown *ownerContainer, ID3D1
 	if (m_rtv) m_rtv->AddRef();
 	if (m_dsv) m_dsv->AddRef();
 	if (m_srv) m_srv->AddRef();
-	// The GPU holds decoded BGRA8 here, the original blocks cannot be read back.
-	m_keepCpuBuf = m_needsCpuConv && IsBlockCompressedD3D9Format(m_desc.Format);
+	// The GPU holds decoded BGRA8 here, the original blocks or 16-bit levels cannot be read back.
+	m_keepCpuBuf = m_needsCpuConv && (IsBlockCompressedD3D9Format(m_desc.Format) || m_desc.Format == D3DFMT_L16);
 	if (m_dsv && m_srv && m_tex && m_dev)
 		m_roDsv = m_dev->CreateLevelDsv(m_tex, m_desc.Format, m_subresource, true);
 	if (!m_owner && !m_isMainBB && !m_isMainDS && !m_internalOwned && m_dev)

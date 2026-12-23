@@ -855,7 +855,8 @@ bool ProxyD3D11Device9::RecordUploadTex2DConverted(D11Surface9 *owner, ID3D11Tex
                                                    D3DFORMAT srcFmt, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                                                    const uint8_t *src, int srcPitch)
 {
-	const uint32_t rowPitch = w * 4u, bytes = rowPitch * h; const uint8_t texFl = static_cast<uint8_t>(((srcFmt != D3DFMT_X8B8G8R8 && srcFmt != D3DFMT_A8B8G8R8) ? 4u : 0u) | ((owner && x == 0u && y == 0u && w == owner->Desc().Width && h == owner->Desc().Height) ? 2u : 0u));
+	// V8U8 converts to a signed format, which cannot be copied from the BGRA8 staging ring.
+	const uint32_t rowPitch = w * 4u, bytes = rowPitch * h; const uint8_t texFl = static_cast<uint8_t>(((srcFmt != D3DFMT_X8B8G8R8 && srcFmt != D3DFMT_A8B8G8R8 && srcFmt != D3DFMT_V8U8) ? 4u : 0u) | ((owner && x == 0u && y == 0u && w == owner->Desc().Width && h == owner->Desc().Height) ? 2u : 0u));
 	if (__readfsdword(0x24u) != m_simThreadId) {
 		if (!owner || !tex || !src || bytes == 0) return false;
 		AsyncUploadOp op{};
