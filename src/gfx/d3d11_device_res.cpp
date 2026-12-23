@@ -615,6 +615,8 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetRenderTargetData(IDirect3DSurfac
 HRESULT ProxyD3D11Device9::CopyRenderTargetData(D11Surface9 *s, D11Surface9 *d, uintptr_t cpuCaller)
 {
 	if (!s || !d || s == d || !s->D3DTex()) return D3DERR_INVALIDCALL;
+	// The rows are copied as they are. D3D9 refuses even A8R8G8B8 with X8R8G8B8, whose alpha is undefined.
+	if (s->Desc().Format != d->Desc().Format) return D3DERR_INVALIDCALL;
 
 	// Lazy GPU-backed GetRenderTargetData for offscreen RTs (e.g. SA-MP/Arizona 512x512 SetObjectMaterialText,
 	// plates, previews): copy RT -> shadow GPU texture on GPU with ZERO synchronous Readback/Drain stalls!
