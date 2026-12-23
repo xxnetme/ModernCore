@@ -174,7 +174,8 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitive(D3DPRIMITIVETY
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawPrimitiveUP(D3DPRIMITIVETYPE pt, UINT primCnt,
                                                              CONST void *vData, UINT stride)
 {
-	if (primCnt == 0 || !vData || stride == 0) return D3D_OK;
+	if (primCnt == 0) return D3D_OK;
+	if (!vData || stride == 0) return D3DERR_INVALIDCALL;
 	FlushRetainedIfPending();
 	if (m_dirtyProxyDev) RestoreProxyTex0IfDirty();
 	ApiLockGuard lock(&m_apiLock);
@@ -201,7 +202,8 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitiveUP(D3DPRIMITIVE
                                                                     UINT primCnt, CONST void *iData, D3DFORMAT iFmt,
                                                                     CONST void *vData, UINT stride)
 {
-	if (primCnt == 0 || numV == 0 || !iData || !vData || stride == 0) return D3D_OK;
+	if (primCnt == 0 || numV == 0) return D3D_OK;
+	if (!iData || !vData || stride == 0) return D3DERR_INVALIDCALL;
 	FlushRetainedIfPending();
 	if (m_dirtyProxyDev) RestoreProxyTex0IfDirty();
 	ApiLockGuard lock(&m_apiLock);
