@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_device9.h"
 #include "d3d11_state_block.h"
+#include "fvf_blend.h"
 #include "../core/patch.h"
 #include "../core/util_inline.h"
 
@@ -75,17 +76,16 @@ void BuildFvfDeclElements(DWORD fvf, D3DVERTEXELEMENT9 out[16])
 	} else {
 		out[n++] = { 0, off, D3DDECLTYPE_FLOAT3, 0, D3DDECLUSAGE_POSITION, 0 };
 		off += 12;
-		if (pos == D3DFVF_XYZB1)      off += 4;
-		else if (pos == D3DFVF_XYZB2) off += 8;
-		else if (pos == D3DFVF_XYZB3) off += 12;
-		else if (pos == D3DFVF_XYZB4) off += 16;
-		else if (pos == D3DFVF_XYZB5) off += 20;
+		AppendFvfBlendElements(fvf, out, n, off);
 	}
 	if (fvf & D3DFVF_NORMAL) {
 		out[n++] = { 0, off, D3DDECLTYPE_FLOAT3, 0, D3DDECLUSAGE_NORMAL, 0 };
 		off += 12;
 	}
-	if (fvf & D3DFVF_PSIZE) off += 4;
+	if (fvf & D3DFVF_PSIZE) {
+		out[n++] = { 0, off, D3DDECLTYPE_FLOAT1, 0, D3DDECLUSAGE_PSIZE, 0 };
+		off += 4;
+	}
 	if (fvf & D3DFVF_DIFFUSE) {
 		out[n++] = { 0, off, D3DDECLTYPE_D3DCOLOR, 0, D3DDECLUSAGE_COLOR, 0 };
 		off += 4;
