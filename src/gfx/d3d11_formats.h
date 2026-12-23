@@ -42,6 +42,10 @@ uint32_t   CalcMipSliceSize(D3DFORMAT fmt, uint32_t w, uint32_t h);
 
 void ConvertToBgra8(D3DFORMAT srcFmt, const uint8_t *src, int srcPitch,
                     uint8_t *dstBgra, int dstPitch, uint32_t w, uint32_t h);
+// Texels as the texture of GetFormatInfo stores them: 4 bytes, except 8 for L16.
+uint32_t UploadTexelBytes(D3DFORMAT srcFmt);
+void ConvertForUpload(D3DFORMAT srcFmt, const uint8_t *src, int srcPitch,
+                      uint8_t *dst, int dstPitch, uint32_t w, uint32_t h);
 void ConvertFromBgra8(D3DFORMAT dstFmt, const uint8_t *srcBgra, int srcPitch,
                       uint8_t *dst, int dstPitch, uint32_t w, uint32_t h);
 

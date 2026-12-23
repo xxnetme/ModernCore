@@ -855,14 +855,15 @@ bool ProxyD3D11Device9::RecordUploadTex2DConverted(D11Surface9 *owner, ID3D11Tex
                                                    D3DFORMAT srcFmt, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                                                    const uint8_t *src, int srcPitch)
 {
-	const uint32_t rowPitch = w * 4u, bytes = rowPitch * h; const uint8_t texFl = static_cast<uint8_t>(((srcFmt != D3DFMT_X8B8G8R8 && srcFmt != D3DFMT_A8B8G8R8) ? 4u : 0u) | ((owner && x == 0u && y == 0u && w == owner->Desc().Width && h == owner->Desc().Height) ? 2u : 0u));
+	// V8U8 converts to a signed format and L16 to 16 bits per channel, which cannot be copied from the BGRA8 staging ring.
+	const uint32_t rowPitch = w * UploadTexelBytes(srcFmt), bytes = rowPitch * h; const uint8_t texFl = static_cast<uint8_t>(((srcFmt != D3DFMT_X8B8G8R8 && srcFmt != D3DFMT_A8B8G8R8 && srcFmt != D3DFMT_V8U8 && srcFmt != D3DFMT_L16) ? 4u : 0u) | ((owner && x == 0u && y == 0u && w == owner->Desc().Width && h == owner->Desc().Height) ? 2u : 0u));
 	if (__readfsdword(0x24u) != m_simThreadId) {
 		if (!owner || !tex || !src || bytes == 0) return false;
 		AsyncUploadOp op{};
 		op.kind = AsyncUploadKind::Tex2D; op.owner = owner; op.tex = tex;
 		op.a = subres; op.b = x; op.c = y; op.d = (w & 0xFFFFu) | (h << 16u); op.e = rowPitch; op.f0 = texFl;
 		if (!op.bytes.allocate(bytes, false)) { LogWarn("Async conversion allocation failed (%u bytes)", bytes); return false; }
-		ConvertToBgra8(srcFmt, src, srcPitch, op.bytes.data(), static_cast<int>(rowPitch), w, h);
+		ConvertForUpload(srcFmt, src, srcPitch, op.bytes.data(), static_cast<int>(rowPitch), w, h);
 		return m_asyncUploads.PushRetainingOwner(std::move(op), *owner, bytes);
 	}
 	if (!DrainAsyncUploads()) return false;
@@ -892,13 +893,13 @@ bool ProxyD3D11Device9::RecordUploadTex2DConverted(D11Surface9 *owner, ID3D11Tex
 		}
 	};
 	if (bytes >= 256u * 1024u && bytes <= 40u * 1024u * 1024u) {
-		if (uint8_t *ext = RawByteBufAlloc(bytes)) { ConvertToBgra8(srcFmt, src, srcPitch, ext, static_cast<int>(rowPitch), w, h); auto &cmd = Cmd(); markUploadWrite(cmd); return EmitPooledTex2D(cmd, owner, tex, subres, x, y, w, h, rowPitch, texFl, ext, bytes); }
+		if (uint8_t *ext = RawByteBufAlloc(bytes)) { ConvertForUpload(srcFmt, src, srcPitch, ext, static_cast<int>(rowPitch), w, h); auto &cmd = Cmd(); markUploadWrite(cmd); return EmitPooledTex2D(cmd, owner, tex, subres, x, y, w, h, rowPitch, texFl, ext, bytes); }
 	}
 	FlushArenaIfNearFull(bytes); auto &cmd = Cmd(); markUploadWrite(cmd);
 	const uint32_t aOff = cmd.AllocArena(nullptr, bytes);
 	uint8_t *dst = (aOff != FrameCmdBuffer::kInvalidArenaOff) ? cmd.ArenaPtrMut(aOff) : nullptr;
 	if (!dst) return false;
-	ConvertToBgra8(srcFmt, src, srcPitch, dst, static_cast<int>(rowPitch), w, h);
+	ConvertForUpload(srcFmt, src, srcPitch, dst, static_cast<int>(rowPitch), w, h);
 	const size_t before = cmd.CmdBytes();
 	cmd.Retain(owner); cmd.Emit(CmdOp::UploadTex2D, CmdUploadTex2D{ tex, subres, x, y, w, h, aOff, rowPitch, texFl, nullptr });
 	return cmd.CmdBytes() != before;
@@ -1252,7 +1253,8 @@ bool ProxyD3D11Device9::ReadbackSurfaceToCpu(D11Surface9 *surf, const char *reas
 	DrainAsyncUploads();
 	if (!surf || !surf->D3DTex()) return false;
 	// Decoded BGRA8 has four times the rows of its block storage and would run past the CPU buffer.
-	if (surf->NeedsCpuConv() && IsBlockCompressedD3D9Format(surf->Desc().Format)) return false;
+	// L16 is stored with 8 bytes per texel. Both formats keep their CPU pixels.
+	if (surf->NeedsCpuConv() && (IsBlockCompressedD3D9Format(surf->Desc().Format) || surf->Desc().Format == D3DFMT_L16)) return false;
 	const bool dbgAct = IsDebugSessionActive();
 	if (dbgAct)
 		DebugSessionRecordReadback(reason, surf->Desc().Width, surf->Desc().Height,

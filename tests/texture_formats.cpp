@@ -44,6 +44,8 @@ static uint32_t ReferenceToBgra8(D3DFORMAT format, uint32_t p)
 	case D3DFMT_L8: return 0xff000000u | p * 0x010101u;
 	case D3DFMT_A8L8: return ((p >> 8) << 24) | (p & 255u) * 0x010101u;
 	case D3DFMT_R8G8B8: return 0xff000000u | p;
+	case D3DFMT_L16: return 0xff000000u | (p * 255u + 32767u) / 65535u * 0x010101u;
+	case D3DFMT_V8U8: return 0x7f7f0000u | p;
 	default: return 0u;
 	}
 }
@@ -60,6 +62,8 @@ static uint32_t ReferenceFromBgra8(D3DFORMAT format, uint32_t p)
 	case D3DFMT_L8: return r;
 	case D3DFMT_A8L8: return (a << 8) | r;
 	case D3DFMT_R8G8B8: return p & 0xffffffu;
+	case D3DFMT_L16: return r * 257u;
+	case D3DFMT_V8U8: return p & 0xffffu;
 	default: return 0u;
 	}
 }
@@ -117,8 +121,17 @@ int main()
 	constexpr Format formats[] = {
 		{D3DFMT_R5G6B5, 2}, {D3DFMT_A1R5G5B5, 2}, {D3DFMT_X1R5G5B5, 2},
 		{D3DFMT_A4R4G4B4, 2}, {D3DFMT_X4R4G4B4, 2}, {D3DFMT_L8, 1},
-		{D3DFMT_A8L8, 2}, {D3DFMT_R8G8B8, 3}
+		{D3DFMT_A8L8, 2}, {D3DFMT_R8G8B8, 3},
+		{D3DFMT_L16, 2}, {D3DFMT_V8U8, 2}
 	};
+	// Sampled textures need every D3D9 channel, render targets keep the format they are drawn in.
+	if (mc::gfx::GetFormatInfo(D3DFMT_L16, false).srvFmt != DXGI_FORMAT_R16G16B16A16_UNORM ||
+	    mc::gfx::GetFormatInfo(D3DFMT_V8U8, false).srvFmt != DXGI_FORMAT_R8G8B8A8_SNORM ||
+	    mc::gfx::GetFormatInfo(D3DFMT_L16, true).texFmt != DXGI_FORMAT_R16_UNORM ||
+	    mc::gfx::GetFormatInfo(D3DFMT_V8U8, true).texFmt != DXGI_FORMAT_R8G8_SNORM) {
+		std::printf("FAIL L16 or V8U8 storage\n");
+		return 1;
+	}
 	for (const auto &format : formats) {
 		for (const bool toBgra : {true, false}) {
 			for (const uint32_t width : {1u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 15u, 16u, 17u, 23u, 257u}) {

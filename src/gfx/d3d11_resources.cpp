@@ -211,8 +211,8 @@ D11Surface9::D11Surface9(ProxyD3D11Device9 *dev, IUnknown *ownerContainer, ID3D1
 	if (m_rtv) m_rtv->AddRef();
 	if (m_dsv) m_dsv->AddRef();
 	if (m_srv) m_srv->AddRef();
-	// The GPU holds decoded BGRA8 here, the original blocks cannot be read back.
-	m_keepCpuBuf = m_needsCpuConv && IsBlockCompressedD3D9Format(m_desc.Format);
+	// The GPU holds decoded BGRA8 here, the original blocks or 16-bit levels cannot be read back.
+	m_keepCpuBuf = m_needsCpuConv && (IsBlockCompressedD3D9Format(m_desc.Format) || m_desc.Format == D3DFMT_L16);
 	if (m_dsv && m_srv && m_tex && m_dev)
 		m_roDsv = m_dev->CreateLevelDsv(m_tex, m_desc.Format, m_subresource, true);
 	if (!m_owner && !m_isMainBB && !m_isMainDS && !m_internalOwned && m_dev)
@@ -929,6 +929,7 @@ HRESULT STDMETHODCALLTYPE D11Surface9::GetDC(HDC *phdc)
 {
 	if (!phdc) return D3DERR_INVALIDCALL;
 	*phdc = nullptr;
+	if (m_tex && m_desc.Format == D3DFMT_L16) return D3DERR_INVALIDCALL; // GDI has no 16-bit gray, as in D3D9.
 	if (FAILED(EnsureSurfaceDc(m_dc, m_dcBmp, m_dcBits, m_desc.Width, m_desc.Height))) return E_FAIL;
 	// Preserve existing surface pixels into the GDI DIB before returning HDC.
 	const bool plain = !m_tex && IsGdiFormat(m_desc.Format);
@@ -1175,10 +1176,11 @@ static void RestoreFromCpu(ID3D11DeviceContext *ctx, ID3D11Texture2D *tex, UINT 
 	UINT pitch = static_cast<UINT>(s.CpuPitch());
 	if (!fi.isBlockCompressed && s.NeedsCpuConv()) {
 		const UINT w = s.Desc().Width, h = s.Desc().Height;
-		convTmp.resize(static_cast<size_t>(w) * h * 4u);
-		ConvertToBgra8(s.Desc().Format, src, s.CpuPitch(), convTmp.data(), static_cast<int>(w * 4u), w, h);
+		const UINT rowBytes = w * UploadTexelBytes(s.Desc().Format);
+		convTmp.resize(static_cast<size_t>(rowBytes) * h);
+		ConvertForUpload(s.Desc().Format, src, s.CpuPitch(), convTmp.data(), static_cast<int>(rowBytes), w, h);
 		src = convTmp.data();
-		pitch = w * 4u;
+		pitch = rowBytes;
 	}
 	ctx->UpdateSubresource(tex, sub, nullptr, src, pitch, 0u);
 }

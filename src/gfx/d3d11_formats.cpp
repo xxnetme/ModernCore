@@ -138,8 +138,10 @@ FormatInfo GetFormatInfo(D3DFORMAT fmt, bool isRenderTarget, uint32_t baseW, uin
 		fi.bytesPerPixel = 16;
 		return fi;
 	case D3DFMT_L16:
-		fi.texFmt = fi.srvFmt = fi.rtvFmt = DXGI_FORMAT_R16_UNORM;
+		// D3D9 samples (l,l,l,1), R16_UNORM samples (l,0,0,1). A render target has to stay native.
+		fi.texFmt = fi.srvFmt = fi.rtvFmt = isRenderTarget ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R16G16B16A16_UNORM;
 		fi.bytesPerPixel = 2;
+		fi.needsCpuConv = !isRenderTarget;
 		return fi;
 	case D3DFMT_G16R16:
 		fi.texFmt = fi.srvFmt = fi.rtvFmt = DXGI_FORMAT_R16G16_UNORM;
@@ -154,9 +156,11 @@ FormatInfo GetFormatInfo(D3DFORMAT fmt, bool isRenderTarget, uint32_t baseW, uin
 		fi.bytesPerPixel = 4;
 		return fi;
 	case D3DFMT_V8U8:
-		fi.texFmt = fi.srvFmt = DXGI_FORMAT_R8G8_SNORM;
+		// D3D9 samples (u,v,1,1), R8G8_SNORM samples (u,v,0,1).
+		fi.texFmt = fi.srvFmt = isRenderTarget ? DXGI_FORMAT_R8G8_SNORM : DXGI_FORMAT_R8G8B8A8_SNORM;
 		fi.rtvFmt = isRenderTarget ? DXGI_FORMAT_R8G8_SNORM : DXGI_FORMAT_UNKNOWN;
 		fi.bytesPerPixel = 2;
+		fi.needsCpuConv = !isRenderTarget;
 		return fi;
 	case D3DFMT_Q8W8V8U8:
 		fi.texFmt = fi.srvFmt = DXGI_FORMAT_R8G8B8A8_SNORM;
@@ -527,6 +531,26 @@ static void ConvertRowsToBgra8(D3DFORMAT srcFmt, const uint8_t *src, int srcPitc
 			}
 			break;
 		}
+		case D3DFMT_L16:
+			for (uint32_t x = 0; x < w; ++x) {
+				uint16_t l;
+				memcpy(&l, sRow + x * 2, sizeof(l));
+				const uint8_t l8 = static_cast<uint8_t>((l * 255u + 32767u) / 65535u);
+				dRow[x * 4 + 0] = l8;
+				dRow[x * 4 + 1] = l8;
+				dRow[x * 4 + 2] = l8;
+				dRow[x * 4 + 3] = 255u;
+			}
+			break;
+		case D3DFMT_V8U8:
+			// The texture is R8G8B8A8_SNORM, so 127 is 1.0.
+			for (uint32_t x = 0; x < w; ++x) {
+				dRow[x * 4 + 0] = sRow[x * 2 + 0];
+				dRow[x * 4 + 1] = sRow[x * 2 + 1];
+				dRow[x * 4 + 2] = 127u;
+				dRow[x * 4 + 3] = 127u;
+			}
+			break;
 		default:
 			// Sub-4x4 DXT fallback: fill opaque neutral gray to avoid invalid BC dimensions.
 			for (uint32_t x = 0; x < w; ++x) {
@@ -757,6 +781,18 @@ static void ConvertRowsFromBgra8(D3DFORMAT dstFmt, const uint8_t *srcBgra, int s
 			}
 			break;
 		}
+		case D3DFMT_L16:
+			for (uint32_t x = 0; x < w; ++x) {
+				const uint16_t l = static_cast<uint16_t>(sRow[x * 4 + 2] * 257u);
+				memcpy(dRow + x * 2, &l, sizeof(l));
+			}
+			break;
+		case D3DFMT_V8U8:
+			for (uint32_t x = 0; x < w; ++x) {
+				dRow[x * 2 + 0] = sRow[x * 4 + 0];
+				dRow[x * 2 + 1] = sRow[x * 4 + 1];
+			}
+			break;
 		default: {
 			const size_t nCopy = (dstPitch > 0) ? (std::min)(static_cast<size_t>(dstPitch), static_cast<size_t>(w) * 4u) : 0u;
 			if (nCopy > 0) memcpy(dRow, sRow, nCopy);
@@ -925,6 +961,30 @@ bool QueryWindowDisplayCrossAdapter(HWND hwnd, LUID renderLuid, bool isVirtualGp
 		outDisplayLuid->HighPart = static_cast<LONG>(dispOut.high);
 	}
 	return hybrid;
+}
+
+uint32_t UploadTexelBytes(D3DFORMAT srcFmt)
+{
+	return srcFmt == D3DFMT_L16 ? 8u : 4u;
+}
+
+void ConvertForUpload(D3DFORMAT srcFmt, const uint8_t *src, int srcPitch, uint8_t *dst, int dstPitch, uint32_t w, uint32_t h)
+{
+	if (srcFmt != D3DFMT_L16) {
+		ConvertToBgra8(srcFmt, src, srcPitch, dst, dstPitch, w, h);
+		return;
+	}
+	// All 65536 levels survive: three equal 16-bit channels and an opaque alpha.
+	for (uint32_t y = 0; y < h; ++y) {
+		const uint8_t *s = src + static_cast<ptrdiff_t>(y) * srcPitch;
+		uint8_t       *d = dst + static_cast<ptrdiff_t>(y) * dstPitch;
+		for (uint32_t x = 0; x < w; ++x) {
+			uint16_t l;
+			memcpy(&l, s + x * 2u, sizeof(l));
+			const uint16_t texel[4] = { l, l, l, 0xFFFFu };
+			memcpy(d + x * 8u, texel, sizeof(texel));
+		}
+	}
 }
 
 } // namespace mc::gfx

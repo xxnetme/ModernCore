@@ -715,7 +715,7 @@ bool D3D11Presenter::EnqueueStaticTexUploadConverted(D11Surface9 *owner, ID3D11T
                                                      const uint8_t *src, int srcPitch)
 {
 	constexpr size_t kMaxStaticUpQueueBytes = 48u * 1024u * 1024u;
-	const uint32_t rowPitch = w * 4u;
+	const uint32_t rowPitch = w * UploadTexelBytes(srcFmt);
 	const uint32_t bytes    = rowPitch * h;
 	if (!m_thread || !owner || !tex || !src || bytes == 0 || bytes > 16u * 1024u * 1024u)
 		return false;
@@ -724,7 +724,7 @@ bool D3D11Presenter::EnqueueStaticTexUploadConverted(D11Surface9 *owner, ID3D11T
 	auto *copy = new (std::nothrow) uint8_t[bytes];
 	if (!copy)
 		return false;
-	ConvertToBgra8(srcFmt, src, srcPitch, copy, static_cast<int>(rowPitch), w, h);
+	ConvertForUpload(srcFmt, src, srcPitch, copy, static_cast<int>(rowPitch), w, h);
 	owner->AddRefPrivate();
 	StaticTexUpload op{ owner, tex, copy, nullptr, subres, x, y, w, h, rowPitch, bytes, false, true };
 	AcquireSRWLockExclusive(&m_staticUpLock);
