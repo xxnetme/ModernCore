@@ -892,6 +892,7 @@ HRESULT ProxyD3D11Device9::ResetLocked(D3DPRESENT_PARAMETERS *pPP)
 	RecordLifecycle(LifecycleEvent::Reset, m_pp.BackBufferWidth, m_pp.BackBufferHeight);
 	if ((m_pp.BackBufferWidth != oldW || m_pp.BackBufferHeight != oldH) && IsGta10US())
 		m_postFxRasterPending = true;
+	if (pPP) m_pp.BackBufferCount = pPP->BackBufferCount; // Only now: a failed Reset keeps the old buffers.
 	LogInfo("Device Reset completed (%ux%u)", m_pp.BackBufferWidth, m_pp.BackBufferHeight);
 	return D3D_OK;
 }
@@ -1152,12 +1153,12 @@ HRESULT ProxyD3D11Device9::PresentLocked(LARGE_INTEGER tp0)
 	return D3D_OK;
 }
 
-HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetBackBuffer(UINT, UINT, D3DBACKBUFFER_TYPE, IDirect3DSurface9 **pp)
+HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetBackBuffer(UINT swapChain, UINT idx, D3DBACKBUFFER_TYPE, IDirect3DSurface9 **pp)
 {
 	if (!pp) return D3DERR_INVALIDCALL;
-	*pp = m_mainColor;
-	if (m_mainColor) m_mainColor->AddRef();
-	return m_mainColor ? D3D_OK : D3DERR_INVALIDCALL;
+	*pp = (swapChain == 0u && idx < (std::max)(1u, m_pp.BackBufferCount)) ? m_mainColor : nullptr; // Callers count buffers until this fails.
+	if (*pp) (*pp)->AddRef();
+	return *pp ? D3D_OK : D3DERR_INVALIDCALL;
 }
 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::Clear(DWORD count, CONST D3DRECT *rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
