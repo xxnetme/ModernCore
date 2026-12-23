@@ -91,6 +91,7 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 	m_cbShaderVs = CreateDynCB(m_dev, 256u * 16u); m_cbShaderPs = CreateDynCB(m_dev, 256u * 16u);
 	m_cbVsMeta   = CreateDynCB(m_dev, 16u); m_cbPsMeta = CreateDynCB(m_dev, 16u);
 	m_cbPsFog    = CreateDynCB(m_dev, 32u);
+	m_vsIntCb.cb = CreateDynCB(m_dev, 256u); m_psIntCb.cb = CreateDynCB(m_dev, 256u);
 	static constexpr float kFogZero[8] = {};
 	D3D11_BUFFER_DESC fzd{ sizeof(kFogZero), D3D11_USAGE_IMMUTABLE, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0 };
 	D3D11_SUBRESOURCE_DATA fzs{ kFogZero, 0, 0 };

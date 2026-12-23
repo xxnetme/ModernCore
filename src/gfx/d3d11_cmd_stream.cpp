@@ -681,6 +681,14 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 		}
 		case CmdOp::SetVSConstB: m_vsConstB = static_cast<const CmdSetU32 *>(pay)->value; m_dirtyFlags |= 0x0020u; ++m_nonRhwStateEpoch; break;
 		case CmdOp::SetPSConstB: m_psConstB = static_cast<const CmdSetU32 *>(pay)->value; m_dirtyFlags |= 0x0040u; ++m_nonRhwStateEpoch; break;
+		case CmdOp::SetVSConstI:
+		case CmdOp::SetPSConstI: {
+			// Unlike the float ring, nothing on replay remembers these per draw, so always apply them.
+			const auto &c = *static_cast<const CmdSetConstF *>(pay);
+			const bool isPs = hdr->op == CmdOp::SetPSConstI;
+			if (const uint8_t *src = buf.ArenaPtr(c.arenaOff)) if (c.startReg < 16u) memcpy(&(isPs ? m_psConstI : m_vsConstI)[c.startReg * 4u], src, (std::min)(c.count, 16u - c.startReg) * 16u);
+			m_dirtyFlags |= isPs ? 0x0040u : 0x0020u; ++m_nonRhwStateEpoch; break;
+		}
 		case CmdOp::SetStream: {
 			const auto &c = *static_cast<const CmdSetStream *>(pay);
 			if (c.stream < 4u && (m_streams[c.stream] != c.buf || m_streamOff[c.stream] != c.offset || m_streamStr[c.stream] != c.stride)) { m_streams[c.stream] = c.buf; m_streamOff[c.stream] = c.offset; m_streamStr[c.stream] = c.stride; }

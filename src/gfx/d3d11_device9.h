@@ -188,11 +188,7 @@ public:
 	HRESULT STDMETHODCALLTYPE GetVertexShaderConstantF(UINT startReg, float *data, UINT vec4Cnt) override;
 	HRESULT STDMETHODCALLTYPE SetVertexShaderConstantI(UINT start, CONST int *data, UINT count) override
 	{
-		if (!data) return D3DERR_INVALIDCALL;
-		if (count > 0u) D3D9IgnoredCalls().Note(D3D9IgnoredCall::kSetShaderConstantI);
-		for (UINT i = 0u; i < count && (start + i) < 16u; ++i)
-			memcpy(&m_vsConstI[(start + i) * 4u], &data[i * 4u], 16u);
-		return D3D_OK;
+		return SetShaderConstI(false, start, data, count);
 	}
 	HRESULT STDMETHODCALLTYPE GetVertexShaderConstantI(UINT start, int *data, UINT count) override
 	{
@@ -222,11 +218,7 @@ public:
 	HRESULT STDMETHODCALLTYPE GetPixelShaderConstantF(UINT startReg, float *data, UINT vec4Cnt) override;
 	HRESULT STDMETHODCALLTYPE SetPixelShaderConstantI(UINT start, CONST int *data, UINT count) override
 	{
-		if (!data) return D3DERR_INVALIDCALL;
-		if (count > 0u) D3D9IgnoredCalls().Note(D3D9IgnoredCall::kSetShaderConstantI);
-		for (UINT i = 0u; i < count && (start + i) < 16u; ++i)
-			memcpy(&m_psConstI[(start + i) * 4u], &data[i * 4u], 16u);
-		return D3D_OK;
+		return SetShaderConstI(true, start, data, count);
 	}
 	HRESULT STDMETHODCALLTYPE GetPixelShaderConstantI(UINT start, int *data, UINT count) override
 	{
@@ -525,6 +517,10 @@ public:
 		uint16_t                  psConstBMask   = 0;
 		uint16_t                  vsConstB       = 0;
 		uint16_t                  psConstB       = 0;
+		uint16_t                  vsConstIMask   = 0;
+		uint16_t                  psConstIMask   = 0;
+		int                       vsConstI[16 * 4] = {};
+		int                       psConstI[16 * 4] = {};
 
 		uint32_t                  rs[256]      = {};
 		uint32_t                  tss[4][33]   = {};
@@ -555,6 +551,7 @@ public:
 	HRESULT ApplyState(const StateSnapshot &in);
 
 private:
+	HRESULT SetShaderConstI(bool isPs, UINT start, const int *data, UINT count);
 	HRESULT CopyRenderTargetData(D11Surface9 *s, D11Surface9 *d, uintptr_t cpuCaller);
 	friend class D11VertexBuffer9;
 	friend class D11IndexBuffer9;

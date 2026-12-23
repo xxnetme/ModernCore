@@ -52,6 +52,25 @@ struct alignas(16) PsFfpCB {
 
 } // namespace
 
+bool D3D11Executor::BindIntConsts(IntConstCb &ic, const int32_t *values, bool isPs, bool isReplay)
+{
+	if (!ic.cb) return true;
+	if (!ic.valid || memcmp(ic.uploaded, values, sizeof(ic.uploaded)) != 0) {
+		// A command list reads the buffer when it runs, so it cannot hold two sets of values.
+		if (m_recordingReplayCl) { AbortReplayCl("cbIntConst"); return false; }
+		if (m_preserveReplayActive) InvalidateReplayCl();
+		UpdateCB(m_ctx, ic.cb, values, sizeof(ic.uploaded), isReplay ? &m_curRepMapCnt : nullptr);
+		memcpy(ic.uploaded, values, sizeof(ic.uploaded));
+		ic.valid = true;
+	}
+	if (!ic.bound) {
+		if (isPs) m_ctx->PSSetConstantBuffers(6, 1, &ic.cb);
+		else      m_ctx->VSSetConstantBuffers(6, 1, &ic.cb);
+		ic.bound = true;
+	}
+	return true;
+}
+
 uint32_t D3D11Executor::RsDirtyBits(uint32_t rs)
 {
 	switch (rs) {
@@ -338,6 +357,7 @@ void D3D11Executor::BindPipelineForDraw(bool isReplay, uint32_t cmdOff, D3DPRIMI
 				}
 			}
 		}
+		if (!prepSkip && c.usesIntConst && !BindIntConsts(m_vsIntCb, m_vsConstI, false, isReplay)) return;
 		if (!prepSkip) BindCustomVsReproj(isReplay, false, primCount);
 		if (m_recordingReplayCl && m_clAbort) return;
 		if (!isReplay && !m_preserveReplayActive && m_curCustVsRingCount > 0u) {
@@ -746,6 +766,7 @@ void D3D11Executor::BindPipelineForDraw(bool isReplay, uint32_t cmdOff, D3DPRIMI
 				}
 			}
 		}
+		if (!prepSkip && pc.usesIntConst && !BindIntConsts(m_psIntCb, m_psConstI, true, isReplay)) return;
 		if (pc.majorVer < 3u) {
 			float fStart = 0.0f, fEnd = 1.0f, fDens = 1.0f;
 			memcpy(&fStart, &m_rs[D3DRS_FOGSTART], 4); memcpy(&fEnd, &m_rs[D3DRS_FOGEND], 4); memcpy(&fDens, &m_rs[D3DRS_FOGDENSITY], 4);
