@@ -818,6 +818,7 @@ void D3D11Presenter::HandleDeviceLoss(const char *source, HRESULT hr, HRESULT re
 	else
 		LogError("D3D11Presenter: %s device lost (reason=0x%08X, recovery=%d)",
 		         source, static_cast<unsigned>(reason), canRecover ? 1 : 0);
+	EnableTextureBackupAfterLoss();
 	SentinelOnTdr();
 }
 

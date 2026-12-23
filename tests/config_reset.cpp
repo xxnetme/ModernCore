@@ -40,6 +40,7 @@ void MakeNonDefault(Config &c)
 	c.occlusionOff = !c.occlusionOff;
 	c.mathSse2 = !c.mathSse2;
 	c.arizonaCpuOpt = !c.arizonaCpuOpt;
+	c.textureBackup = !c.textureBackup;
 	c.hudEnabled = !c.hudEnabled;
 	c.hudToggleVk = c.hudToggleVk + 1u;
 	c.hudToggleKeyName[0] = 'X';
@@ -80,7 +81,7 @@ int main()
 	      custom.cameraInterp == defaults.cameraInterp && custom.worldTextGpu == defaults.worldTextGpu &&
 	      custom.refPoolFix == defaults.refPoolFix && custom.staticShadowCache == defaults.staticShadowCache &&
 	      custom.occlusionOff == defaults.occlusionOff && custom.mathSse2 == defaults.mathSse2 &&
-	      custom.arizonaCpuOpt == defaults.arizonaCpuOpt && custom.hudEnabled == defaults.hudEnabled &&
+	      custom.arizonaCpuOpt == defaults.arizonaCpuOpt && custom.textureBackup == defaults.textureBackup && custom.hudEnabled == defaults.hudEnabled &&
 	      custom.hudToggleVk == defaults.hudToggleVk && custom.logEnabled == before.logEnabled &&
 	      custom.startupDiagnostics == defaults.startupDiagnostics && custom.telemetry == before.telemetry &&
 	      custom.maxFps == defaults.maxFps && custom.simHz == defaults.simHz &&
