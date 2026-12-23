@@ -942,6 +942,14 @@ HMODULE          g_vpScannedFv   = nullptr;
 SRWLOCK          g_vpCacheLock = SRWLOCK_INIT;
 RwxPageCache     g_vpRwxCache{};
 
+// Another module may have changed the page without passing our hooks. Touching it would clear PAGE_GUARD, so only ask.
+bool IsStillRwx(uintptr_t addr)
+{
+	MEMORY_BASIC_INFORMATION mbi{};
+	return VirtualQuery(reinterpret_cast<const void *>(addr), &mbi, sizeof(mbi)) == sizeof(mbi) &&
+	       mbi.State == MEM_COMMIT && mbi.Protect == PAGE_EXECUTE_READWRITE;
+}
+
 BOOL WINAPI HkCachedVirtualProtect(VirtualProtectFn origFn, LPVOID lpAddress, SIZE_T dwSize,
                                    DWORD flNewProtect, PDWORD lpflOldProtect)
 {
@@ -953,7 +961,7 @@ BOOL WINAPI HkCachedVirtualProtect(VirtualProtectFn origFn, LPVOID lpAddress, SI
 		AcquireSRWLockShared(&g_vpCacheLock);
 		const bool hit = g_vpRwxCache.Contains(page);
 		ReleaseSRWLockShared(&g_vpCacheLock);
-		if (hit) {
+		if (hit && IsStillRwx(addr)) {
 			*lpflOldProtect = PAGE_EXECUTE_READWRITE;
 			return TRUE;
 		}
