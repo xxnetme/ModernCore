@@ -870,10 +870,10 @@ bool D3D11Presenter::RecreateDeviceAfterLoss(UINT width, UINT height,
 	}
 	m_deviceRemoved.store(true, std::memory_order_release);
 	AcquireSRWLockExclusive(&m_lossLock);
-	m_lossState.OnResetFailed(GetTickCount64());
+	const bool retry = m_lossState.OnResetFailed(GetTickCount64());
+	const uint32_t attempts = m_lossState.failedResets;
 	ReleaseSRWLockExclusive(&m_lossLock);
-	SentinelOnTdr();
-	LogError("D3D11Presenter: D3D11 device recovery failed (%ux%u)", w, h);
+	LogError("D3D11Presenter: D3D11 device recovery failed (%ux%u, attempt %u%s)", w, h, attempts, retry ? "" : ", giving up");
 	return false;
 }
 

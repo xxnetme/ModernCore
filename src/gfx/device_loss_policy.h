@@ -10,21 +10,26 @@ enum class DeviceLossPhase : uint8_t {
 	kHealthy = 0,
 	kLostCooldown,   // WDDM TDR cooldown: TestCooperativeLevel returns D3DERR_DEVICELOST
 	kNotReset,       // Cooldown elapsed: TestCooperativeLevel returns D3DERR_DEVICENOTRESET so RW calls Reset()
-	kPermanentFail,  // Repeated TDR recovery failures within window: stay D3DERR_DEVICELOST
+	kPermanentFail,  // Repeated TDRs within window, or Reset keeps failing: stay D3DERR_DEVICELOST
 };
 
 // Pure D3D9 device-loss recovery state machine (Layer-1 policy, zero D3D11 dependency):
-// Healthy -> LostCooldown (250 ms) -> NotReset -> Reset() -> Healthy (or PermanentFail after >2 failures in 60s).
+// Healthy -> LostCooldown (250 ms) -> NotReset -> Reset() -> Healthy (or PermanentFail after >2 losses in 60s).
+// Failed Resets have their own budget: a driver may need seconds to come back, but not half a minute of attempts.
 struct DeviceLossRecoveryState {
 	static constexpr uint64_t kCooldownMs       = 250ull;
 	static constexpr uint64_t kFailureWindowMs  = 60000ull;
 	static constexpr uint32_t kMaxRecoveries    = 2u;
+	static constexpr uint32_t kMaxFailedResets  = 20u;
+	static constexpr uint64_t kFailedResetMs    = 30000ull;
 
 	DeviceLossPhase phase           = DeviceLossPhase::kHealthy;
 	uint64_t        lostAtMs        = 0ull;
 	uint64_t        windowStartMs   = 0ull;
 	uint32_t        lossesInWindow  = 0u;
 	uint32_t        recoveryGen     = 0u;
+	uint32_t        failedResets    = 0u;
+	uint64_t        firstFailedMs   = 0ull;
 
 	// Records a confirmed GPU TDR / device removal. Returns true if recovery is still permitted.
 	bool OnDeviceLost(uint64_t nowMs) noexcept
@@ -86,12 +91,26 @@ struct DeviceLossRecoveryState {
 	void OnResetSucceeded() noexcept
 	{
 		phase = DeviceLossPhase::kHealthy;
+		failedResets = 0u;
 		++recoveryGen;
 	}
 
+	// A failed Reset belongs to the loss already counted: wait out another cooldown and let the game retry.
+	// Giving up needs both many attempts and a long time, so neither a slow driver nor a minimized game ends it early.
 	bool OnResetFailed(uint64_t nowMs) noexcept
 	{
-		return OnDeviceLost(nowMs);
+		if (phase == DeviceLossPhase::kPermanentFail)
+			return false;
+		if (phase == DeviceLossPhase::kHealthy)
+			return OnDeviceLost(nowMs);
+		if (failedResets++ == 0u || nowMs < firstFailedMs) firstFailedMs = nowMs;
+		if (failedResets >= kMaxFailedResets && nowMs - firstFailedMs >= kFailedResetMs) {
+			phase = DeviceLossPhase::kPermanentFail;
+			return false;
+		}
+		lostAtMs = nowMs;
+		phase    = DeviceLossPhase::kLostCooldown;
+		return true;
 	}
 };
 
