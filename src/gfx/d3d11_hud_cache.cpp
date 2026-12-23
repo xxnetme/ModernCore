@@ -671,6 +671,7 @@ bool D3D11Executor::TryPromoteSimDrawPrim(const FrameCmdBuffer &buf, uint32_t cm
 			}
 			FlushSimDynPrimBatch(passDrawCnt);
 			BindPipelineForDraw(false, cmdOff, c.primType, c.primCount);
+			if (m_intConstsLost) return true;
 			if (dumping) DumpDrawState("DrawPrimBat", c.primType, c.primCount, static_cast<int32_t>(c.startVertex), 0u, false);
 			m_simBatchCpu.clear();
 			appendPrimVerts(primSrc);

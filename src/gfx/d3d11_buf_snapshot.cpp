@@ -525,6 +525,7 @@ bool D3D11Executor::TryPromoteSimDrawPrimGeneral(const FrameCmdBuffer &, uint32_
 	}
 	++passDrawCnt;
 	BindPipelineForDraw(false, cmdOff, c.primType, c.primCount);
+	if (m_intConstsLost) return true;
 	if (dumping) DumpDrawState("DrawPrimProm", c.primType, c.primCount, static_cast<int32_t>(upBaseV), 0u, false);
 	if (m_prepSkipDraw && m_curRtv == m_execMainRtv) return true;
 	const UINT str = stride, off = 0u;

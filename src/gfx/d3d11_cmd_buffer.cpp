@@ -843,6 +843,7 @@ void D3D11Executor::InvalidateBindCache()
 	m_boundPsAtState   = 0xFFFFFFFFu; m_boundPsDepthMask = 0xFFFFFFFFu; m_dsvBoundRo = false;
 	m_boundVsMetaCb    = false; m_lastRepVsFrameValid = false; m_lastRepVsFrameCb = nullptr;
 	m_boundPsMetaCb    = false;
+	m_vsIntCb.bound    = m_psIntCb.bound = false;
 	m_boundVsMetaObj   = nullptr;
 	m_boundVsReprojCb  = nullptr;
 	m_boundW2dCb       = nullptr;
@@ -1012,6 +1013,8 @@ void D3D11Executor::ResetDefaultState()
 	m_fvf   = 0;
 	m_vs    = nullptr; m_vsConstB = 0u;
 	m_ps    = nullptr; m_psConstB = 0u;
+	memset(m_vsConstI, 0, sizeof(m_vsConstI));
+	memset(m_psConstI, 0, sizeof(m_psConstI));
 	memset(m_vsConstF, 0, sizeof(m_vsConstF));
 	memset(m_psConstF, 0, sizeof(m_psConstF));
 	m_vsFrame3dDirty  = true; m_cachedSimCamValid = false;
@@ -1282,6 +1285,7 @@ void D3D11Executor::CapturePodState(PodExecState &out) const
 	memcpy(out.texMat, m_texMat, sizeof(m_texMat)); out.material = m_material;
 	memcpy(out.lights, m_lights, sizeof(m_lights)); memcpy(out.lightEn, m_lightEn, sizeof(m_lightEn));
 	memcpy(out.vsConstF, m_vsConstF, sizeof(m_vsConstF)); memcpy(out.psConstF, m_psConstF, sizeof(m_psConstF));
+	memcpy(out.vsConstI, m_vsConstI, sizeof(m_vsConstI)); memcpy(out.psConstI, m_psConstI, sizeof(m_psConstI));
 	out.vsConstB = m_vsConstB; out.psConstB = m_psConstB; out.fvf = m_fvf;
 }
 
@@ -1292,6 +1296,7 @@ void D3D11Executor::RestorePodState(const PodExecState &in, bool skipConstF)
 	memcpy(m_texMat, in.texMat, sizeof(m_texMat)); m_material = in.material;
 	memcpy(m_lights, in.lights, sizeof(m_lights)); memcpy(m_lightEn, in.lightEn, sizeof(m_lightEn));
 	if (!skipConstF) { memcpy(m_vsConstF, in.vsConstF, sizeof(m_vsConstF)); memcpy(m_psConstF, in.psConstF, sizeof(m_psConstF)); }
+	memcpy(m_vsConstI, in.vsConstI, sizeof(m_vsConstI)); memcpy(m_psConstI, in.psConstI, sizeof(m_psConstI));
 	m_vsConstB = in.vsConstB; m_psConstB = in.psConstB;
 	m_fvf      = in.fvf;
 	m_vsFrame3dDirty  = true; m_cachedSimCamValid = false;

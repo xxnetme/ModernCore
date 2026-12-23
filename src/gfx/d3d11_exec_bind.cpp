@@ -30,14 +30,16 @@ bool IsIdentityMat(const D3DMATRIX &m)
 	       fabsf(m._23) < 1e-4f && fabsf(m._31) < 1e-4f && fabsf(m._32) < 1e-4f;
 }
 
-void UpdateCB(ID3D11DeviceContext *ctx, ID3D11Buffer *cb, const void *src, size_t bytes, uint32_t *mapCnt = nullptr)
+bool UpdateCB(ID3D11DeviceContext *ctx, ID3D11Buffer *cb, const void *src, size_t bytes, uint32_t *mapCnt = nullptr)
 {
-	if (!cb) return;
+	if (!cb) return false;
 	D3D11_MAPPED_SUBRESOURCE ms{};
 	if (SUCCEEDED(ctx->Map(cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) {
 		if (ms.pData) { if (mapCnt) ++(*mapCnt); memcpy(ms.pData, src, bytes); }
 		ctx->Unmap(cb, 0);
+		return ms.pData != nullptr;
 	}
+	return false;
 }
 
 struct alignas(16) PsFfpCB {
@@ -51,6 +53,30 @@ struct alignas(16) PsFfpCB {
 };
 
 } // namespace
+
+bool D3D11Executor::BindIntConsts(IntConstCb &ic, const int32_t *values, bool isPs, bool isReplay)
+{
+	if (!ic.cb) {
+		if (m_recordingReplayCl) AbortReplayCl("cbIntConst");
+		return false;
+	}
+	if (!ic.valid || memcmp(ic.uploaded, values, sizeof(ic.uploaded)) != 0) {
+		// A command list reads the buffer when it runs, so it cannot hold two sets of values.
+		if (m_recordingReplayCl) { AbortReplayCl("cbIntConst"); return false; }
+		if (m_preserveReplayActive) InvalidateReplayCl();
+		// Without the write the buffer keeps the previous counts, so the next draw has to try again.
+		ic.valid = false;
+		if (!UpdateCB(m_ctx, ic.cb, values, sizeof(ic.uploaded), isReplay ? &m_curRepMapCnt : nullptr)) return false;
+		memcpy(ic.uploaded, values, sizeof(ic.uploaded));
+		ic.valid = true;
+	}
+	if (!ic.bound) {
+		if (isPs) m_ctx->PSSetConstantBuffers(6, 1, &ic.cb);
+		else      m_ctx->VSSetConstantBuffers(6, 1, &ic.cb);
+		ic.bound = true;
+	}
+	return true;
+}
 
 uint32_t D3D11Executor::RsDirtyBits(uint32_t rs)
 {
@@ -138,6 +164,7 @@ void D3D11Executor::BuildWorldMips()
 
 void D3D11Executor::BindPipelineForDraw(bool isReplay, uint32_t cmdOff, D3DPRIMITIVETYPE primType, uint32_t primCount)
 {
+	m_intConstsLost = false;
 	D3DVERTEXELEMENT9 fvfElems[16];
 	const D3DVERTEXELEMENT9 *elems = nullptr;
 	uint64_t declHash = 0;
@@ -338,6 +365,7 @@ void D3D11Executor::BindPipelineForDraw(bool isReplay, uint32_t cmdOff, D3DPRIMI
 				}
 			}
 		}
+		if (!prepSkip && c.usesIntConst && !BindIntConsts(m_vsIntCb, m_vsConstI, false, isReplay)) { m_intConstsLost = true; if (m_recordingReplayCl) return; }
 		if (!prepSkip) BindCustomVsReproj(isReplay, false, primCount);
 		if (m_recordingReplayCl && m_clAbort) return;
 		if (!isReplay && !m_preserveReplayActive && m_curCustVsRingCount > 0u) {
@@ -746,6 +774,7 @@ void D3D11Executor::BindPipelineForDraw(bool isReplay, uint32_t cmdOff, D3DPRIMI
 				}
 			}
 		}
+		if (!prepSkip && pc.usesIntConst && !BindIntConsts(m_psIntCb, m_psConstI, true, isReplay)) { m_intConstsLost = true; if (m_recordingReplayCl) return; }
 		if (pc.majorVer < 3u) {
 			float fStart = 0.0f, fEnd = 1.0f, fDens = 1.0f;
 			memcpy(&fStart, &m_rs[D3DRS_FOGSTART], 4); memcpy(&fEnd, &m_rs[D3DRS_FOGEND], 4); memcpy(&fDens, &m_rs[D3DRS_FOGDENSITY], 4);

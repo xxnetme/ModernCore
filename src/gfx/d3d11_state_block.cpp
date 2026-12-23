@@ -98,6 +98,7 @@ void D11StateBlock9::InitStandardMask(D3DSTATEBLOCKTYPE type)
 		m_snap.hasPs = true;
 		for (int i = 0; i < 4; ++i) m_snap.psConstMask[i] = ~0ull;
 		m_snap.psConstBMask = 0xFFFFu;
+		m_snap.psConstIMask = 0xFFFFu;
 	}
 	if (type != D3DSBT_PIXELSTATE) {
 		for (int s = 0; s < 4; ++s) {
@@ -115,6 +116,7 @@ void D11StateBlock9::InitStandardMask(D3DSTATEBLOCKTYPE type)
 		m_snap.lightEnMask = 0xFFu;
 		for (int i = 0; i < 4; ++i) m_snap.vsConstMask[i] = ~0ull;
 		m_snap.vsConstBMask = 0xFFFFu;
+		m_snap.vsConstIMask = 0xFFFFu;
 	}
 	if (type == D3DSBT_ALL) {
 		m_snap.texMask     = (1u << kSamplerCount) - 1u;
@@ -305,6 +307,10 @@ HRESULT ProxyD3D11Device9::CaptureState(StateSnapshot &out)
 		for (uint32_t r = 0; r < 256u; ++r)
 			if (HasStateBit256(out.psConstMask, r)) memcpy(&out.psConstF[r * 4u], &m_psConstF[r * 4u], 16);
 	}
+	for (uint32_t r = 0; r < 16u; ++r) {
+		if (out.vsConstIMask & (1u << r)) memcpy(&out.vsConstI[r * 4u], &m_vsConstI[r * 4u], 16);
+		if (out.psConstIMask & (1u << r)) memcpy(&out.psConstI[r * 4u], &m_psConstI[r * 4u], 16);
+	}
 	if (out.vsConstBMask) out.vsConstB = static_cast<uint16_t>((out.vsConstB & ~out.vsConstBMask) | (m_vsConstB & out.vsConstBMask));
 	if (out.psConstBMask) out.psConstB = static_cast<uint16_t>((out.psConstB & ~out.psConstBMask) | (m_psConstB & out.psConstBMask));
 	return D3D_OK;
@@ -397,6 +403,10 @@ void ProxyD3D11Device9::ApplyStateLocked(const StateSnapshot &in)
 	};
 	applyConstRuns(in.vsConstMask, in.vsConstF, m_vsConstF, false);
 	applyConstRuns(in.psConstMask, in.psConstF, m_psConstF, true);
+	for (uint32_t r = 0; r < 16u; ++r) {
+		if (in.vsConstIMask & (1u << r)) SetVertexShaderConstantI(r, &in.vsConstI[r * 4u], 1);
+		if (in.psConstIMask & (1u << r)) SetPixelShaderConstantI(r, &in.psConstI[r * 4u], 1);
+	}
 	auto applyBoolMask = [&](uint16_t mask, uint16_t vals, uint32_t cur, bool isPs) {
 		if (!mask) return;
 		const uint32_t target = (cur & ~static_cast<uint32_t>(mask)) | (static_cast<uint32_t>(vals) & static_cast<uint32_t>(mask));

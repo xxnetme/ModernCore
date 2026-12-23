@@ -29,7 +29,7 @@ struct DiskShaderRecHdr {
 	uint8_t  isPs;
 	uint8_t  majorVer;
 	uint8_t  minorVer;
-	uint8_t  flags; // bit0=usesRelativeConst, bit1=usesBoolConst, bit2=wroteFog, bit3=stage 0 sRGB
+	uint8_t  flags; // bit0=usesRelativeConst, bit1=usesBoolConst, bit2=wroteFog, bit3=stage 0 sRGB, bit4=usesIntConst
 	uint32_t samplerMask;
 	uint32_t maxConstF;
 	uint32_t defBoolMask;
@@ -261,6 +261,7 @@ bool TryLookupShaderCache(uint64_t hash, bool isPs, TranspiledShader &out)
 		out.usesRelativeConst = (b.hdr.flags & 1u) != 0;
 		out.usesBoolConst     = (b.hdr.flags & 2u) != 0;
 		out.wroteFog          = (b.hdr.flags & 4u) != 0;
+		out.usesIntConst      = (b.hdr.flags & 16u) != 0;
 		out.inlineConsts      = b.inlineConsts;
 		out.vsInputs          = b.vsInputs;
 		out.dxbc              = b.dxbc;
@@ -280,6 +281,7 @@ void StoreShaderCache(const TranspiledShader &ts)
 	h.majorVer    = ts.majorVer;
 	h.minorVer    = ts.minorVer;
 	h.flags       = (ts.usesRelativeConst ? 1u : 0u) | (ts.usesBoolConst ? 2u : 0u) | (ts.wroteFog ? 4u : 0u) |
+	                (ts.usesIntConst ? 16u : 0u) |
 	                ((ts.isPixelShader && (ts.samplerMask & 1u)) ? kStage0SrgbCacheFlag : 0u);
 	h.samplerMask = ts.samplerMask;
 	h.maxConstF   = ts.maxConstF;
@@ -553,6 +555,24 @@ bool HasLoop(const DWORD *p, size_t n)
 	return false;
 }
 
+// True when a rep or loop counts with a register that has no defi, so Set*ShaderConstantI supplies it.
+bool HasRuntimeLoopCount(const DWORD *p, size_t n)
+{
+	if (!n || ((p[0] >> 8) & 0xffu) < 2u) return false;
+	uint32_t defined = 0u;
+	for (size_t i = 1; i < n;) {
+		const DWORD token = p[i++], op = token & D3DSI_OPCODE_MASK;
+		if (op == D3DSIO_END) break;
+		const size_t count = op == D3DSIO_COMMENT ? ((token >> 16) & 0x7fffu) : ((token >> 24) & 0xfu);
+		if (count > n - i) break;
+		if (op == D3DSIO_DEFI && count >= 1u) defined |= 1u << (p[i] & 15u);
+		if (op == D3DSIO_REP && count >= 1u && !(defined & (1u << (p[i] & 15u)))) return true;
+		if (op == D3DSIO_LOOP && count >= 2u && !(defined & (1u << (p[i + 1] & 15u)))) return true;
+		i += count;
+	}
+	return false;
+}
+
 uint64_t HashBytecode(const DWORD *p, size_t n)
 {
 	uint64_t h = 14695981039346656037ull;
@@ -562,6 +582,8 @@ uint64_t HashBytecode(const DWORD *p, size_t n)
 	// Only invalidate old translations that aliased upper PS slots or dropped VS texture reads.
 	if (NeedsSamplerCacheRefresh(p, n)) h = (h ^ kPixelSamplerCount) * 1099511628211ull;
 	if (HasLoop(p, n)) h = (h ^ 0x4C4F4F50ull) * 1099511628211ull;
+	// Cached translations of these had the count baked in.
+	if (HasRuntimeLoopCount(p, n)) h = (h ^ 0x494E5443ull) * 1099511628211ull;
 	// Only legacy pixel shaders emit the fog epilogue.
 	if (n != 0u && (p[0] >> 16) == 0xffffu && ((p[0] >> 8) & 0xffu) < 3u)
 		h = (h ^ 0x464F4702ull) * 1099511628211ull;
@@ -789,7 +811,12 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 			intConstUsed[iIdx] = true;
 			char lb[112];
 			const int32_t cnt = intConsts[iIdx][0];
-			if (cnt > 0 && cnt <= 2) {
+			if (!intConstDefined[iIdx]) {
+				// [unroll] cannot take a runtime count, so these loops never use MC_REP_ATTR.
+				out.usesIntConst = true;
+				_snprintf_s(lb, sizeof(lb), _TRUNCATE, "\t[loop] for (int _rep%u = 0; _rep%u < clamp(i%u.x, 0, 255); ++_rep%u) {\n",
+				            repCounter, repCounter, iIdx, repCounter);
+			} else if (cnt > 0 && cnt <= 2) {
 				_snprintf_s(lb, sizeof(lb), _TRUNCATE, "\t[unroll] for (int _rep%u = 0; _rep%u < %d; ++_rep%u) {\n",
 				            repCounter, repCounter, cnt, repCounter);
 			} else if (cnt > 2 && cnt <= 64) {
@@ -808,14 +835,21 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 			continue;
 		}
 		if (op == D3DSIO_LOOP && nParam >= 2) {
-			// defi holds count, start and step. A count set at run time is unknown here, so keep the single pass.
+			// The register holds count, start and step.
 			const uint32_t iIdx = bc[i + 1] & 15u;
 			const int32_t *ic = intConsts[iIdx];
-			const int32_t cnt = intConstDefined[iIdx] ? (std::clamp)(ic[0], 0, 255) : 1;
-			hasRepLoop = true;
-			char lb[160];
-			_snprintf_s(lb, sizeof(lb), _TRUNCATE, "\tMC_REP_ATTR for (int _rep%u = 0; _rep%u < %d; ++_rep%u) { const int _aL = %d + _rep%u * %d;\n",
-			            repCounter, repCounter, cnt, repCounter, ic[1], repCounter, ic[2]);
+			const int32_t cnt = (std::clamp)(ic[0], 0, 255);
+			intConstUsed[iIdx] = true;
+			char lb[192];
+			if (!intConstDefined[iIdx]) {
+				out.usesIntConst = true;
+				_snprintf_s(lb, sizeof(lb), _TRUNCATE, "\t[loop] for (int _rep%u = 0; _rep%u < clamp(i%u.x, 0, 255); ++_rep%u) { const int _aL = i%u.y + _rep%u * i%u.z;\n",
+				            repCounter, repCounter, iIdx, repCounter, iIdx, repCounter, iIdx);
+			} else {
+				hasRepLoop = true;
+				_snprintf_s(lb, sizeof(lb), _TRUNCATE, "\tMC_REP_ATTR for (int _rep%u = 0; _rep%u < %d; ++_rep%u) { const int _aL = %d + _rep%u * %d;\n",
+				            repCounter, repCounter, cnt, repCounter, ic[1], repCounter, ic[2]);
+			}
 			++repCounter;
 			++repDepth;
 			body += lb;
@@ -1128,6 +1162,8 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 		_snprintf_s(cbLine, sizeof(cbLine), _TRUNCATE, "cbuffer D3D9ConstF : register(b0) { float4 c[%u]; };\n", out.maxConstF);
 		hlsl += cbLine;
 	}
+	if (out.usesIntConst)
+		hlsl += "cbuffer D3D9ConstI : register(b6) { int4 _mcConstI[16]; };\n";
 	if (!isPs)
 		hlsl += "cbuffer D3D9VsMeta : register(b1) { uint4 vsMeta; };\n"
 		        "cbuffer D3D9VsReproj : register(b3) { float4 reprojRow[4]; float4 reprojFlags; };\n";
@@ -1162,7 +1198,8 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 		for (int ii = 0; ii < 16; ++ii) {
 			if (!intConstUsed[ii]) continue;
 			char iline[96];
-			_snprintf_s(iline, sizeof(iline), _TRUNCATE, "\tint4 i%d = int4(%d,%d,%d,%d);\n",
+			if (!intConstDefined[ii]) _snprintf_s(iline, sizeof(iline), _TRUNCATE, "\tint4 i%d = _mcConstI[%d];\n", ii, ii);
+			else _snprintf_s(iline, sizeof(iline), _TRUNCATE, "\tint4 i%d = int4(%d,%d,%d,%d);\n",
 			            ii, intConsts[ii][0], intConsts[ii][1], intConsts[ii][2], intConsts[ii][3]);
 			hlsl += iline;
 		}
@@ -1193,7 +1230,8 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 		for (int ii = 0; ii < 16; ++ii) {
 			if (!intConstUsed[ii]) continue;
 			char iline[96];
-			_snprintf_s(iline, sizeof(iline), _TRUNCATE, "\tint4 i%d = int4(%d,%d,%d,%d);\n",
+			if (!intConstDefined[ii]) _snprintf_s(iline, sizeof(iline), _TRUNCATE, "\tint4 i%d = _mcConstI[%d];\n", ii, ii);
+			else _snprintf_s(iline, sizeof(iline), _TRUNCATE, "\tint4 i%d = int4(%d,%d,%d,%d);\n",
 			            ii, intConsts[ii][0], intConsts[ii][1], intConsts[ii][2], intConsts[ii][3]);
 			psBody += iline;
 		}

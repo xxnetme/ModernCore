@@ -207,6 +207,7 @@ struct TranspiledShader {
 	uint32_t                     defBoolVal        = 0;
 	bool                         usesRelativeConst = false;
 	bool                         usesBoolConst     = false;
+	bool                         usesIntConst      = false;
 	bool                         wroteFog          = false;
 	ID3D11VertexShader          *vs          = nullptr;
 	ID3D11PixelShader           *ps          = nullptr;

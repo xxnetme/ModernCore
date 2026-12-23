@@ -231,6 +231,8 @@ void ProxyD3D11Device9::InitDefaultState()
 	m_vsDirtyLo = 256u; m_vsDirtyHi = 0u; m_psDirtyLo = 256u; m_psDirtyHi = 0u;
 	m_vsConstB        = 0;
 	m_psConstB        = 0;
+	memset(m_vsConstI, 0, sizeof(m_vsConstI));
+	memset(m_psConstI, 0, sizeof(m_psConstI));
 	m_needPodSync     = true;
 	m_retainedRsDirty = true;
 }
@@ -255,6 +257,8 @@ void ProxyD3D11Device9::ReplayAllStateToCmd()
 				memcpy(pod->psConstF, m_psConstF, sizeof(m_psConstF));
 				pod->vsConstB = m_vsConstB;
 				pod->psConstB = m_psConstB;
+				memcpy(pod->vsConstI, m_vsConstI, sizeof(m_vsConstI));
+				memcpy(pod->psConstI, m_psConstI, sizeof(m_psConstI));
 				pod->fvf      = m_fvf;
 				cmd.Emit(CmdOp::SyncPodState, CmdSyncPodState{ podOff });
 				m_needPodSync = false; m_worldCmdDirty = false; m_vsDirtyLo = 256u; m_vsDirtyHi = 0u; m_psDirtyLo = 256u; m_psDirtyHi = 0u;
@@ -910,6 +914,31 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetPixelShaderConstantF(UINT startR
 	if (!data || vec4Cnt == 0 || startReg >= 256u) return D3DERR_INVALIDCALL;
 	ApiLockGuard lock(&m_apiLock);
 	memcpy(data, &m_psConstF[startReg * 4u], (std::min)(vec4Cnt, 256u - startReg) * 16u);
+	return D3D_OK;
+}
+
+HRESULT ProxyD3D11Device9::SetShaderConstI(bool isPs, UINT start, const int *data, UINT count)
+{
+	if (!data) return D3DERR_INVALIDCALL;
+	if (count == 0u || start >= 16u) return D3D_OK;
+	ApiLockGuard lock(&m_apiLock);
+	const uint32_t cnt = (std::min)(count, 16u - start), bytes = cnt * 16u;
+	if (m_recordingSb) {
+		auto &sn = m_recordingSb->Snap();
+		memcpy(&(isPs ? sn.psConstI : sn.vsConstI)[start * 4u], data, bytes);
+		uint16_t &mask = isPs ? sn.psConstIMask : sn.vsConstIMask;
+		mask = static_cast<uint16_t>(mask | (((1u << cnt) - 1u) << start));
+		return D3D_OK;
+	}
+	int *live = &(isPs ? m_psConstI : m_vsConstI)[start * 4u];
+	if (memcmp(live, data, bytes) == 0) return D3D_OK;
+	memcpy(live, data, bytes);
+	auto &cmd = Cmd();
+	const uint32_t off = cmd.AllocArena(data, bytes);
+	if (off != FrameCmdBuffer::kInvalidArenaOff)
+		cmd.Emit(isPs ? CmdOp::SetPSConstI : CmdOp::SetVSConstI, CmdSetConstF{ start, cnt, off });
+	else
+		m_needPodSync = true;
 	return D3D_OK;
 }
 

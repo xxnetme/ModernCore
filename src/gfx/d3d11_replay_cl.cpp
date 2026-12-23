@@ -188,7 +188,7 @@ void D3D11Executor::Shutdown()
 
 	auto rel = [](auto *&p) { if (p) { p->Release(); p = nullptr; } };
 	rel(m_cbVsFrame); rel(m_cbVsDraw); rel(m_cbVsTex); rel(m_cbPsFfp);
-	rel(m_cbShaderVs); rel(m_cbShaderPs); rel(m_cbVsMeta); rel(m_cbPsMeta); rel(m_cbPsFog); rel(m_cbPsFogOff); rel(m_cbRing); rel(m_cbBlitRect); rel(m_cbBlitFullUv);
+	rel(m_cbShaderVs); rel(m_cbShaderPs); rel(m_cbVsMeta); rel(m_cbPsMeta); rel(m_vsIntCb.cb); rel(m_psIntCb.cb); m_vsIntCb = {}; m_psIntCb = {}; rel(m_cbPsFog); rel(m_cbPsFogOff); rel(m_cbRing); rel(m_cbBlitRect); rel(m_cbBlitFullUv);
 	rel(m_upVb); rel(m_upIb); rel(m_fanIb); rel(m_dummyVb);
 	rel(m_blitSmp); rel(m_blitPointSmp); rel(m_blitBlend); rel(m_clearNoColor); rel(m_cursorBlend);
 	rel(m_hudCompBlend); rel(m_cfFoldBlend);

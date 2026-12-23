@@ -45,6 +45,8 @@ enum class CmdOp : uint8_t {
 	SetPSConstF,
 	SetVSConstB,
 	SetPSConstB,
+	SetVSConstI,
+	SetPSConstI,
 	SetStream,
 	SetIndices,
 	SetVDecl,
@@ -501,6 +503,8 @@ struct PodExecState {
 	float        psConstF[256 * 4];
 	uint32_t     vsConstB;
 	uint32_t     psConstB;
+	int32_t      vsConstI[16 * 4];
+	int32_t      psConstI[16 * 4];
 	DWORD        fvf;
 };
 
@@ -758,6 +762,14 @@ private:
 	uint32_t                  m_clReprojCamCount = 0u;
 	uint64_t                  m_vsReprojUploadedGen = 0u; uint32_t m_vsReprojMotionId = 0u;
 	D3DMATRIX                 m_vsReprojSimView{}, m_vsReprojSimProj{}, m_clReprojSimView[kMaxClReprojCams]{}, m_clReprojSimProj[kMaxClReprojCams]{};
+	struct IntConstCb {
+		ID3D11Buffer *cb = nullptr;
+		int32_t       uploaded[16 * 4] = {};
+		bool          valid = false, bound = false;
+	};
+	IntConstCb                m_vsIntCb, m_psIntCb;
+	bool                      m_intConstsLost = false; // The current draw has no valid loop counts and is skipped.
+	bool                      BindIntConsts(IntConstCb &ic, const int32_t *values, bool isPs, bool isReplay);
 	ID3D11Buffer             *m_cbPsMeta = nullptr, *m_cbPsFog = nullptr, *m_cbPsFogOff = nullptr;
 	ID3D11Buffer             *m_cbRing         = nullptr; // 16 MB D3D11.1 dynamic CB ring for custom/FFP CBs (0-Map Replay!)
 	ID3D11Buffer             *m_cbBlitRect = nullptr, *m_cbBlitFullUv = nullptr, *m_cbCfFold = nullptr;
@@ -973,6 +985,8 @@ private:
 	float                     m_psConstF[256 * 4] = {};
 	uint32_t                  m_vsConstB          = 0;
 	uint32_t                  m_psConstB          = 0;
+	int32_t                   m_vsConstI[16 * 4]  = {};
+	int32_t                   m_psConstI[16 * 4]  = {};
 	const D3DMATRIX          *m_replayLiveView        = nullptr;
 	ID3D11RenderTargetView   *m_execMainRtv           = nullptr;
 	uint32_t                  m_curPassthroughMotionId = 0;
