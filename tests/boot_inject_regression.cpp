@@ -371,6 +371,36 @@ void TestAmazingInterruptedBoot()
 	g_simulateGta10US = false;
 }
 
+void TestStepDownReachesNextLaunch()
+{
+	g_simulateGta10US = true;
+	mc::InitPaths(GetModuleHandleA(nullptr));
+	DeleteFileA(mc::StatePath());
+	mc::g_cfg = mc::Config{};
+	mc::g_cfg.enabled = true;
+	auto launch = [](bool degrade) {
+		ResetSentinelGlobalsForTest();
+		mc::SentinelBootBegin();
+		const auto level = static_cast<unsigned>(mc::SentinelLevel());
+		mc::SentinelSetPhase("INIT_D3D11");
+		for (int f = 0; f < 5; ++f) mc::SentinelOnHealthyFrame();
+		if (degrade) mc::SentinelStepDownTo(mc::DegradeLevel::kL3CoupledRetained, "2 TDRs within 60s");
+		return level;
+	};
+	Check(launch(true) == 4u, "StepDown: first launch starts at L4");
+	Check(launch(false) == 3u, "StepDown: the launch after a runtime step-down starts at L3");
+	Check(!mc::SentinelHadPrevBootFail(), "StepDown: a runtime step-down is not a failed boot");
+	Check(launch(false) == 4u, "StepDown: a healthy launch restores L4");
+	// L1 has no renderer, so a step-down to it must not disable the next launch.
+	ResetSentinelGlobalsForTest();
+	mc::SentinelBootBegin();
+	for (int f = 0; f < 5; ++f) mc::SentinelOnHealthyFrame();
+	mc::SentinelStepDownTo(mc::DegradeLevel::kL1PassiveSafe, "fault");
+	Check(launch(false) == 4u, "StepDown: L1 is not carried over");
+	DeleteFileA(mc::StatePath());
+	g_simulateGta10US = false;
+}
+
 int RunDisabledChild(const char *asiSrcPath, const char *dirArg)
 {
 	const std::string dir(dirArg);
@@ -653,6 +683,7 @@ int main(int argc, char **argv)
 	Test2_SentinelDoesNotDropToL1WithNonSystemD3D9();
 	Test3_BootSentinelMultiLaunchRecovery();
 	TestAmazingInterruptedBoot();
+	TestStepDownReachesNextLaunch();
 	TestSupersededPluginNames();
 	Test4_LiveModernCoreEndToEnd();
 	TestVaTelemetryPreservesTrim();
