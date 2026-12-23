@@ -531,7 +531,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetDeviceCaps(D3DCAPS9 *pCaps)
 		pCaps->MaxSimultaneousTextures = 8;
 		pCaps->MaxTextureBlendStages   = 4;
 		pCaps->MaxActiveLights         = 8;
-		pCaps->NumSimultaneousRTs      = 1;
+		pCaps->NumSimultaneousRTs = 1; pCaps->MaxStreams = 4;
 		pCaps->Caps = (pCaps->Caps & ~D3DCAPS_READ_SCANLINE) | scanCap;
 		return D3D_OK;
 	}
