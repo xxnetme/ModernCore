@@ -571,6 +571,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetDeviceCaps(D3DCAPS9 *pCaps)
 	pCaps->PixelShaderVersion         = D3DPS_VERSION(3, 0);
 	pCaps->NumSimultaneousRTs         = 1;
 	pCaps->MaxAnisotropy              = 16;
+	pCaps->MaxPointSize               = 1.0f; // Larger points are not drawn.
 	return D3D_OK;
 }
 

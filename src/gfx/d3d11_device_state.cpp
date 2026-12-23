@@ -175,6 +175,22 @@ void ProxyD3D11Device9::InitDefaultState()
 	m_rs[D3DRS_SRCBLENDALPHA]            = D3DBLEND_ONE;
 	m_rs[D3DRS_DESTBLENDALPHA]           = D3DBLEND_ZERO;
 	m_rs[D3DRS_BLENDOPALPHA]             = D3DBLENDOP_ADD;
+	// Not used for drawing, but a module that saves and restores states must not write back zeros.
+	m_rs[D3DRS_MULTISAMPLEMASK]          = 0xFFFFFFFFu;
+	m_rs[D3DRS_COLORWRITEENABLE1]        = 0xFu;
+	m_rs[D3DRS_COLORWRITEENABLE2]        = 0xFu;
+	m_rs[D3DRS_COLORWRITEENABLE3]        = 0xFu;
+	m_rs[D3DRS_POINTSIZE]                = FloatBits(1.0f);
+	m_rs[D3DRS_POINTSIZE_MIN]            = FloatBits(1.0f);
+	D3DCAPS9 caps{};
+	GetDeviceCaps(&caps);
+	m_rs[D3DRS_POINTSIZE_MAX]            = FloatBits(caps.MaxPointSize);
+	m_rs[D3DRS_POINTSCALE_A]             = FloatBits(1.0f);
+	m_rs[D3DRS_POSITIONDEGREE]           = D3DDEGREE_CUBIC;
+	m_rs[D3DRS_NORMALDEGREE]             = D3DDEGREE_LINEAR;
+	m_rs[D3DRS_MINTESSELLATIONLEVEL]     = FloatBits(1.0f);
+	m_rs[D3DRS_MAXTESSELLATIONLEVEL]     = FloatBits(1.0f);
+	m_rs[D3DRS_ADAPTIVETESS_Z]           = FloatBits(1.0f);
 
 	memset(m_tss, 0, sizeof(m_tss));
 	for (uint32_t s = 0; s < 4u; ++s) {
