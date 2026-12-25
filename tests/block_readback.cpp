@@ -56,7 +56,14 @@ void TestBlocks(Device &dev, D3DFORMAT fmt, UINT w, UINT h, const char *name)
 		Check(false, "create", name);
 		return;
 	}
-	const size_t bytes = CalcMipSliceSize(fmt, w, h);
+	// CalcMipSliceSize reports a refusal instead of returning a wrapped size (see d3d9_slice_math.h).
+	uint32_t sliceBytes = 0;
+	if (!CalcMipSliceSize(fmt, w, h, sliceBytes)) {
+		Check(false, "slice size", name);
+		tex->Release();
+		return;
+	}
+	const size_t bytes = sliceBytes;
 	D3DLOCKED_RECT lr{};
 	Check(SUCCEEDED(tex->LockRect(0, &lr, nullptr, 0)) && lr.pBits, "write lock", name);
 	if (lr.pBits)
