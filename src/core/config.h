@@ -48,7 +48,7 @@ struct Config {
 	bool     logEnabled           = true;
 	bool     startupDiagnostics   = false;
 	bool     fullLog              = false; // Every tick, frame, resource and window event appended to ModernCore.log (/mc log)
-	bool     telemetry            = true;  // Anonymous crashes, FPS & 3-min background diagnostics (0 = automatic reports off; manual /mc debug still sends)
+	bool     telemetry            = false; // Opt-in: automatic crash reports, FPS & 3-min diagnostics (manual /mc debug still sends)
 	uint8_t  language             = 0u;    // 0 = Russian (default), 1 = English, 2 = Chinese
 };
 

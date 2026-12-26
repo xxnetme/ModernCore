@@ -124,6 +124,7 @@ constexpr uintptr_t kRsMouseSetPos             = 0x006194A0u;
 constexpr uintptr_t kPsGlobalPtr               = 0x00C17054u;
 constexpr uintptr_t kGameState                 = 0x00C8D4C0u;
 constexpr uintptr_t kPlayersArrayPed           = 0x00B7CD98u;
+constexpr uintptr_t kLocalPlayerIndex          = 0x00B7CD74u; // uint8_t index into kPlayersArrayPed (valid 0..1)
 constexpr uintptr_t kLocalPedPtr               = 0x00B6F5F0u;
 constexpr uintptr_t kLocalVehPtr               = 0x00BA18FCu;
 constexpr uintptr_t kWeaponFireInstantHit      = 0x0073FB10u;

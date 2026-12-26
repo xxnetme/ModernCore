@@ -68,6 +68,9 @@ int main()
 		if (!LoadSettings(bad)) return 2;
 		Check(!g_cfg.telemetry, bad);
 	}
+	// Reporting is opt-in: with no telemetry keys at all it must stay off.
+	if (!LoadSettings("MaxFps=120\r\n")) return 2;
+	Check(!g_cfg.telemetry, "reporting must be off without any key");
 	if (!LoadSettings("StartupDiagnostics=1\r\nTelemetry=0\r\n")) return 2;
 	Check(g_cfg.startupDiagnostics && !g_cfg.telemetry, "startup diagnostics did not preserve opt-out");
 	SaveConfig();

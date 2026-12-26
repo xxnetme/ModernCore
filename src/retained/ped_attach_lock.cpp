@@ -205,12 +205,12 @@ void ProbeLiveAddresses()
 
 inline const uint8_t *GetLocalPlayerPed()
 {
-	const uint8_t idx = *reinterpret_cast<const uint8_t *>(0x00B7CD74u);
+	const uint8_t idx = *reinterpret_cast<const uint8_t *>(gta::kLocalPlayerIndex);
 	if (idx < 2u) {
-		const uint8_t *p = *reinterpret_cast<const uint8_t *const *>(0x00B7CD98u + static_cast<size_t>(idx) * 0x190u);
+		const uint8_t *p = *reinterpret_cast<const uint8_t *const *>(gta::kPlayersArrayPed + static_cast<size_t>(idx) * 0x190u);
 		if (p) return p;
 	}
-	return *reinterpret_cast<const uint8_t *const *>(0x00B6F5F0u);
+	return *reinterpret_cast<const uint8_t *const *>(gta::kLocalPedPtr);
 }
 
 inline bool CheckPoolSlotLiveness(uintptr_t poolAddr, int stride, const void *ptr, int8_t &outRef)
@@ -589,7 +589,7 @@ bool PedAttachLock::IsInLocalWeaponRender()
 {
 	if (!g_curWeapPed) return false;
 	void *localPed = nullptr;
-	return FastReadGtaBytes(reinterpret_cast<const void *>(0x00B6F5F0u), &localPed, sizeof(localPed)) && localPed == g_curWeapPed;
+	return FastReadGtaBytes(reinterpret_cast<const void *>(gta::kLocalPedPtr), &localPed, sizeof(localPed)) && localPed == g_curWeapPed;
 }
 bool PedAttachLock::IsInVehicleRender()   { return g_inVehRender; }
 void PedAttachLock::SetInVehicleRender(bool inVeh) { g_inVehRender = inVeh; }

@@ -528,7 +528,7 @@ void ReadMenuAndPadDisabledFast(uint8_t &outMenuActive, uint8_t &outPadDisabled)
 	outPadDisabled = 0u;
 	__try {
 		outMenuActive  = *reinterpret_cast<const volatile uint8_t *>(gta::kFrontEndMenuActive);
-		outPadDisabled = *reinterpret_cast<const volatile uint8_t *>(0x00B73458u + 0x10Eu);
+		outPadDisabled = *reinterpret_cast<const volatile uint8_t *>(gta::kPadActiveState + 0x10Eu);
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
 	}
 }

@@ -188,7 +188,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; Append full tick/frame/resource trace to ModernCore.log, for bug reports only (/mc log): 0 = off [default], 1 = on\r\n"
 			"FullLog=%u\r\n"
 			"\r\n"
-			"; Telemetry & auto-diagnostics (1 = on [default], 0 = automatic reports off; a manual /mc debug still sends a report)\r\n"
+			"; Telemetry & auto-diagnostics (1 = on, 0 = off [default]; a manual /mc debug still sends a report)\r\n"
 			"; Automatic reports send: performance metrics, FPS stats, crash logs, a hardware fingerprint, the game log,\r\n"
 			"; ModernCore.ini and the list of loaded modules. A manual /mc debug report also includes your description.\r\n"
 			"; Logs and descriptions can contain personal data (for example nicknames or server addresses). Review before sending.\r\n"
@@ -346,7 +346,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; Писать подробный лог тиков/кадров/ресурсов в ModernCore.log, только для поиска бага (/mc log): 0 = выкл [по умолчанию], 1 = вкл\r\n"
 			"FullLog=%u\r\n"
 			"\r\n"
-			"; Телеметрия и авто-диагностика (1 = вкл [по умолчанию], 0 = автоматические отчёты выкл; ручной /mc debug всё равно отправляет отчёт)\r\n"
+			"; Телеметрия и авто-диагностика (1 = вкл, 0 = выкл [по умолчанию]; ручной /mc debug всё равно отправляет отчёт)\r\n"
 			"; Автоматические отчёты содержат: метрики производительности, FPS, логи крашей, отпечаток оборудования, лог игры,\r\n"
 			"; ModernCore.ini и список загруженных модулей. Ручной отчёт /mc debug дополнительно включает ваше описание.\r\n"
 			"; Логи и описания могут содержать личные данные (например, ники или адреса серверов). Проверяйте перед отправкой.\r\n"
@@ -662,7 +662,8 @@ void LoadConfig()
 	readIniStr(L"StartupDiagnostics", "StartupDiagnostics", L"0", "0", startup, sizeof(startup));
 	g_cfg.startupDiagnostics = strcmp(startup, "1") == 0;
 	g_cfg.fullLog           = getBool(L"FullLog", "FullLog", 0);
-	readIniStr(L"AutoHitchReport", "AutoHitchReport", L"1", "1", legacy, sizeof(legacy));
+	// Legacy key: an explicit AutoHitchReport=1 still opts in. Without any key, reporting is off.
+	readIniStr(L"AutoHitchReport", "AutoHitchReport", L"0", "0", legacy, sizeof(legacy));
 	wchar_t legacyW[16]{};
 	for (size_t i = 0u; i < sizeof(legacy) && legacy[i]; ++i) legacyW[i] = static_cast<wchar_t>(legacy[i]);
 	readIniStr(L"Telemetry", "Telemetry", legacyW, legacy, reporting, sizeof(reporting));
