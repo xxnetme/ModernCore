@@ -6,6 +6,7 @@
 #include "log.h"
 #include "jump_chain.h"
 #include "pe_iat_bounds.h"
+#include "call_detour_chain.h"
 #include "site_chain_policy.h"
 #include "site_owner.h"
 #include "trampoline_owner.h"
@@ -40,6 +41,16 @@ void NameAddr(uintptr_t addr, char *out, size_t cap)
 	// tell which plugin owns the site. Name the module that jumps there instead.
 	if (strstr(out, "(?)") && NameTrampolineOwner(addr, out, cap))
 		return;
+}
+
+// A call into a loaded image is a real callee the stock code still reaches; a call into no module at
+// all is the allocated stub a foreign detour uses when it avoids an E9 entry.
+bool IsBackedByModule(uintptr_t addr)
+{
+	HMODULE mod = nullptr;
+	return GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+	                          GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+	                          reinterpret_cast<LPCSTR>(addr), &mod) != FALSE && mod != nullptr;
 }
 
 using RaiseExceptionFn = void(WINAPI *)(DWORD, DWORD, DWORD, const ULONG_PTR *);
@@ -708,6 +719,51 @@ bool PatchTrampoline(uintptr_t addr, size_t copyLen, const uint8_t *expect, void
 			return true;
 		}
 		return refuse(addr, oldTgt, "indirect jmp");
+	}
+
+	// A foreign detour can hold the site's first five bytes as a call to an allocated stub instead of a
+	// jump. Refusing that shape switched three features off on a live install, so chain through it: our
+	// E9 takes the site and the stub replays the call, which keeps the other module's handler running.
+	if (expect && target[0] == 0xE8) {
+		uint8_t cur5[5]{};
+		memcpy(cur5, target, 5);
+		const uintptr_t callTgt = addr + 5u + static_cast<uintptr_t>(static_cast<intptr_t>(mc::CallRel32FromSite(cur5)));
+		mc::CallEntryFacts facts{};
+		facts.stockStartsWithCall = (expect[0] == 0xE8);
+		facts.targetExecutable    = IsExecutableCodeAddr(callTgt);
+		facts.targetInModule      = IsBackedByModule(callTgt);
+		const auto v = mc::VerdictForCallEntry(addr, callTgt, hookAddr, facts);
+		if (v == mc::CallEntryVerdict::kIdempotent)
+			return true;
+		// A stock call is the function's own prologue, so the normal path below owns it.
+		if (v != mc::CallEntryVerdict::kNotADetour) {
+			// Without somewhere to keep the stub the hook could never reach the other module's handler,
+			// which would silently drop it. Refuse instead of half-chaining.
+			if (v == mc::CallEntryVerdict::kChain && origTrampoline) {
+				auto *stub = reinterpret_cast<uint8_t *>(VirtualAlloc(nullptr, mc::kCallDetourTrampBytes,
+				                                                      MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+				const uintptr_t stubAddr = reinterpret_cast<uintptr_t>(stub);
+				if (stub && mc::EmitCallDetourTrampoline(stub, mc::kCallDetourTrampBytes, stubAddr, callTgt, addr + 5u)) {
+					FlushInstructionCache(GetCurrentProcess(), stub, mc::kCallDetourTrampBytes);
+					uint8_t jmp[5] = { 0xE9 };
+					const int32_t rel = Rel32(addr, hookAddr);
+					memcpy(jmp + 1, &rel, 4);
+					if (PatchBytes(addr, cur5, jmp, 5)) {
+						*origTrampoline = stub;
+						if (ClaimSiteNote(addr)) {
+							char owner[160]{};
+							NameAddr(callTgt, owner, sizeof(owner));
+							LogInfo("PatchTrampoline: 0x%08X chaining below a call-form detour (%s)",
+							        static_cast<unsigned>(addr), owner);
+						}
+						return true;
+					}
+					*origTrampoline = nullptr;
+				}
+				if (stub) VirtualFree(stub, 0, MEM_RELEASE);
+			}
+			return refuse(addr, callTgt, "call");
+		}
 	}
 
 	uint8_t curPrologue[16]{};
